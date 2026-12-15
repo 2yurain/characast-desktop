@@ -4,7 +4,7 @@
 // 啟動視窗,管理 OBS + Cloud 兩條 WebSocket,IPC 跟 renderer 溝通。
 // =====================================================
 
-const { app, BrowserWindow, ipcMain, session, desktopCapturer } = require('electron');
+const { app, BrowserWindow, ipcMain, session, desktopCapturer, net } = require('electron');
 const path = require('path');
 const settings = require('./lib/settings');
 const { CloudClient } = require('./lib/cloudClient');
@@ -346,14 +346,27 @@ ipcMain.handle('singing:coachAudio', async (_e, payload) => {
     if (question) parts.push('q=' + encodeURIComponent(question.slice(0, 200)));
     if (mix) parts.push('mix=1');
     const qs = parts.length ? '?' + parts.join('&') : '';
-    const res = await fetch(`${httpsUrl.replace(/\/$/, '')}/api/v1/desktop/singing-coach${qs}`, {
+    // 有聲學分析 → 打包成 [4 bytes JSON 長度][JSON][WAV] 一次送;沒有就照舊送純 WAV
+    const analysis = payload && payload.analysis && typeof payload.analysis === 'object' ? payload.analysis : null;
+    let body = Buffer.from(wavBuf), contentType = 'audio/wav';
+    if (analysis) {
+      const json = Buffer.from(JSON.stringify(analysis), 'utf8');
+      if (json.length <= 2 * 1024 * 1024) {
+        const head = Buffer.alloc(4); head.writeUInt32LE(json.length, 0);
+        body = Buffer.concat([head, json, body]); contentType = 'application/x-characast-sing';
+      }
+    }
+    // 用 Electron net.fetch(Chromium 網路堆疊):AI 附聲學數據會想 1~3 分鐘,
+    //   Node 內建 fetch 等回應標頭上限 5 分鐘,長錄音可能被它先切斷;這裡自己設 10 分鐘
+    const res = await net.fetch(`${httpsUrl.replace(/\/$/, '')}/api/v1/desktop/singing-coach${qs}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'audio/wav', 'x-desktop-token': token },
-      body: Buffer.from(wavBuf),
+      headers: { 'Content-Type': contentType, 'x-desktop-token': token },
+      body,
+      signal: AbortSignal.timeout(10 * 60_000),
     });
     const j = await res.json();
     if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
-    pushLog({ level: 'info', msg: `歌唱陪練:上傳 ${Math.round((wavBuf.byteLength || 0) / 1024)}KB → ${j.ok ? (j.song ? '《' + j.song + '》' : '回饋已產生') : '無回饋(' + (j.reason || '?') + ')'}` });
+    pushLog({ level: 'info', msg: `歌唱陪練:上傳 ${Math.round((wavBuf.byteLength || 0) / 1024)}KB${analysis ? `(附 ${analysis.notes?.length || 0} 個音的聲學數據)` : ''} → ${j.ok ? (j.song ? '《' + j.song + '》' : '回饋已產生') : '無回饋(' + (j.reason || '?') + ')'}` });
     return j;
   } catch (e) {
     pushLog({ level: 'err', msg: `歌唱陪練上傳失敗:${e.message}` });

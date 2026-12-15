@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('characast', {
   // 歌唱音準:本場累計聚合 → main → cloud(成長報告 B 維度;低頻)
   sendPitchStats: (stats) => ipcRenderer.send('streamer:pitch', stats),
   // 歌唱陪練:上傳一段清唱 WAV(ArrayBuffer)→ main HTTP → cloud Gemini,回 { ok, text, song }
-  coachSingAudio: (wav, song, question, mix) => ipcRenderer.invoke('singing:coachAudio', { wav, song, question, mix }),
+  coachSingAudio: (wav, song, question, mix, analysis) => ipcRenderer.invoke('singing:coachAudio', { wav, song, question, mix, analysis }),
   // 歷史歌唱陪練評語(回看不用重錄)→ { ok, items:[{id,song,text,date}] }
   coachHistory: () => ipcRenderer.invoke('singing:coachHistory'),
   coachHistoryDelete: (id) => ipcRenderer.invoke('singing:coachHistoryDelete', id),

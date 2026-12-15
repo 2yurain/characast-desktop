@@ -683,6 +683,20 @@ let _singRec = null;   // 錄音中狀態 { ctx, stream, src, proc, chunks, srcR
 let _heldWav = null;   // 錄完暫存在本地的 WAV(ArrayBuffer);沒按送出/重錄前一直留著(失敗可重送、不用重錄)
 let _heldUrl = null;   // 上面那段的 blob URL(給 <audio> 回放)
 let _heldMix = false;  // 這段錄音有沒有真的混入伴奏 → 送雲時帶上(沒伴奏雲端就不評音準)
+let _heldAnalysisP = null;   // 聲學分析(Promise → 分析結果 | null);只在清唱時算,送出時一起帶上
+
+// 聲學分析:丟背景執行緒跑(跟 vocal-coach 同一套),失敗 / 逾時 → null(照樣送錄音,只是沒附數據)
+function _analyzeVoice(samples, sampleRate) {
+  return new Promise((resolve) => {
+    let w;
+    try { w = new Worker('voiceAnalysisWorker.js'); } catch { resolve(null); return; }
+    const done = (v) => { clearTimeout(timer); try { w.terminate(); } catch {} resolve(v); };
+    const timer = setTimeout(() => done(null), 60_000);
+    w.onmessage = (e) => done(e.data && e.data.ok ? e.data.analysis : null);
+    w.onerror = () => done(null);
+    w.postMessage({ samples: new Float32Array(samples), sampleRate });
+  });
+}
 let _micGain = 2.0, _sysGain = 0.5;   // 教練錄音的人聲 / 伴奏增益(滑桿可調、存設定;每人音訊來源不同)
 
 // 面板顯示用:去開頭寒暄句 + 清掉 markdown 符號(** # )、條列轉 •、收多餘空行(div 用 pre-wrap 保留換行)
@@ -744,7 +758,7 @@ const _mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 // 清掉暫存的錄音(換新錄音 / 重錄時),順手釋放 blob URL
 function _clearHeldWav() {
-  _heldWav = null; _heldMix = false;
+  _heldWav = null; _heldMix = false; _heldAnalysisP = null;
   if (_heldUrl) { try { URL.revokeObjectURL(_heldUrl); } catch {} _heldUrl = null; }
   const pb = $('coach-playback'); if (pb) pb.style.display = 'none';
   const sb = $('singcoach-btn'); if (sb) sb.style.display = '';   // 沒在暫存狀態 → 顯示錄音鈕
@@ -853,6 +867,8 @@ async function _singCoachStop() {
   // 編碼 + 暫存:送 AI 用 16k(夠判音準、payload 小);回放用原始取樣率(音樂才不會悶)
   _heldWav = _encodeWav(chunks, srcRate, SINGCOACH_TARGET_SR);
   const playWav = _encodeWav(chunks, srcRate);   // 不降頻
+  // 清唱才量聲學數據(混了伴奏,量到的可能是伴奏的音高);背景跑,不擋回放
+  _heldAnalysisP = _heldMix ? null : _analyzeVoice(chunks[0], srcRate);
   if (_heldUrl) { try { URL.revokeObjectURL(_heldUrl); } catch {} }
   _heldUrl = URL.createObjectURL(new Blob([playWav], { type: 'audio/wav' }));
   const au = $('coach-audio'); if (au) au.src = _heldUrl;
@@ -869,13 +885,14 @@ async function _singCoachSend() {
   if (!_heldWav) { setSingCoachHint('還沒有錄音,先按「開始錄音」'); return; }
   const result = $('singcoach-result'), sendBtn = $('coach-send');
   if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = '⏳ 送出中…'; }
-  setSingCoachHint('⏳ 上傳中…(約 10~20 秒)');
+  setSingCoachHint('⏳ AI 聽你唱中…(約 1~2 分鐘,可以先做別的)');
   try {
     const songVal = ($('coach-song')?.value || '').trim();
     const lyrVal = ($('coach-lyrics')?.value || '').trim();
     // 有填歌詞 + 有歌名 → 先存(雲端教練會自動撈來對照),之後同一首免再貼
     if (songVal && lyrVal) { try { await window.characast.songLyricsSave(songVal, lyrVal); } catch {} }
-    const r = await window.characast.coachSingAudio(_heldWav, songVal, ($('coach-question')?.value || '').trim(), _heldMix);
+    const analysis = _heldAnalysisP ? await _heldAnalysisP : null;   // 通常錄完就算好了
+    const r = await window.characast.coachSingAudio(_heldWav, songVal, ($('coach-question')?.value || '').trim(), _heldMix, analysis);
     const REASON = { no_gemini: '雲端還沒設定 Gemini 金鑰', plan: '歌唱陪練是 Pro 以上方案', no_audio: '沒錄到聲音', gemini_empty: '沒給出回饋,再按一次送出', aux_budget: '今日歌聲分析額度用完了,明天再來' };
     if (r?.ok && r.text) {
       setSingCoachHint(r.song ? `✓ 已聽你唱《${r.song}》` : '✓ 回饋來了');
