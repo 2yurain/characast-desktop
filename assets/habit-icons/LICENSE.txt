@@ -1,0 +1,6 @@
+cast- 開頭的圖示由 CharaCast 用本機 ComfyUI（FLUX.1 Kontext [dev]）生成。
+生成流程和原始圖在 video-studio/projects/characast-icons/。
+
+其餘圖示沿用 Be Special Yourself 的素材。
+這些圖示是 Be Special Yourself 自己用 ComfyUI（FLUX.1 Kontext [dev]）生成的，
+生成流程和原始圖在 video-studio/projects/bsy-habit-icons/

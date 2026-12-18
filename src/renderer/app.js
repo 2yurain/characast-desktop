@@ -66,20 +66,20 @@ async function refreshStatusCards(s) {
     $('np-enabled').disabled = !np.supported;
   }
   // Cloud
-  if (s.cloud.authed) setPill($('cloud-pill'), 'connected', '🟢 已連線');
-  else if (s.cloud.readyState === 1) setPill($('cloud-pill'), 'connecting', '🟡 認證中');
-  else if (s.cloud.readyState === 0) setPill($('cloud-pill'), 'connecting', '🟡 連線中');
-  else setPill($('cloud-pill'), 'error', `🔴 斷線(重試 ${s.cloud.reconnectAttempt})`);
+  if (s.cloud.authed) setPill($('cloud-pill'), 'connected', '已連線');
+  else if (s.cloud.readyState === 1) setPill($('cloud-pill'), 'connecting', '認證中');
+  else if (s.cloud.readyState === 0) setPill($('cloud-pill'), 'connecting', '連線中');
+  else setPill($('cloud-pill'), 'error', `斷線(重試 ${s.cloud.reconnectAttempt})`);
   $('cloud-meta').textContent = s.cloud.connectedAt ? `已連 ${fmtTime(s.cloud.connectedAt)}` : '';
 
   // OBS
   const card = $('obs-card');
   if (s.obs.connected) {
-    setPill($('obs-pill'), 'connected', '🟢 已連線');
+    setPill($('obs-pill'), 'connected', '已連線');
     card.classList.remove('error-state');
     $('obs-hint-link').style.display = 'none';
   } else {
-    setPill($('obs-pill'), 'error', `🔴 斷線(重試 ${s.obs.reconnectAttempt})`);
+    setPill($('obs-pill'), 'error', `斷線(重試 ${s.obs.reconnectAttempt})`);
     card.classList.add('error-state');
     $('obs-hint-link').style.display = '';
   }
@@ -87,9 +87,9 @@ async function refreshStatusCards(s) {
 
   // VTube Studio
   if (s.vts) {
-    if (s.vts.authed) setPill($('vts-pill'), 'connected', '🟢 已授權');
-    else if (s.vts.connected) setPill($('vts-pill'), 'connecting', '🟡 授權中');
-    else setPill($('vts-pill'), 'error', '⚪ 未連線');
+    if (s.vts.authed) setPill($('vts-pill'), 'connected', '已授權');
+    else if (s.vts.connected) setPill($('vts-pill'), 'connecting', '授權中');
+    else setPill($('vts-pill'), 'error', '未連線');
     const meta = $('vts-meta'); if (meta) meta.textContent = s.vts.authed ? '表情 + 嘴型已連動' : '在 VTuber 分頁啟用';
   }
 }
@@ -162,15 +162,15 @@ async function fillSettingsForm() {
     $('reso-enabled').checked = Boolean(r.enabled);
     if (r.enabled) resoStart();
   }
-  paintQuick('qt-reso', '🎵 歌聲共鳴', Boolean(r.enabled));
+  paintQuick('qt-reso', Boolean(r.enabled));
   // 🧠 啟用 AI 聽覺:還原桌面端開關(無設定 → 預設開)
   _sttLocalOn = s.stt ? Boolean(s.stt.enabled) : true;
   if ($('stt-enabled')) $('stt-enabled').checked = _sttLocalOn;
-  paintQuick('qt-stt', '🧠 AI 聽覺', _sttLocalOn);
+  paintQuick('qt-stt', _sttLocalOn);
   // 🖼️ 啟用 AI 視覺:還原桌面端開關(無設定 → 預設開)+ 載入 Layer 2 校準檔
   _visLocalOn = s.vision ? Boolean(s.vision.enabled) : true;
   if ($('vision-enabled')) $('vision-enabled').checked = _visLocalOn;
-  paintQuick('qt-vision', '🖼️ AI 視覺', _visLocalOn);
+  paintQuick('qt-vision', _visLocalOn);
   _visProfiles = (s.visionProfiles && typeof s.visionProfiles === 'object') ? s.visionProfiles : {};
   _visHud = (s.visionHud && typeof s.visionHud === 'object') ? s.visionHud : {};
   // 🎚️ 教練錄音的人聲 / 伴奏增益:還原(每人音訊來源不同,寫死比例不通用 → 各自調)
@@ -182,7 +182,7 @@ async function fillSettingsForm() {
   // 🔊 AI 語音(設定分頁開關):還原(預設關;開著的話進來點任何地方就解鎖)
   _ttsEnabled = Boolean(s.voice && s.voice.enabled);
   if ($('tts-toggle')) $('tts-toggle').checked = _ttsEnabled;
-  const _ttsSt = $('tts-status'); if (_ttsSt) _ttsSt.textContent = _ttsEnabled ? '已開(點任何地方即生效)' : '🔇 已關';
+  const _ttsSt = $('tts-status'); if (_ttsSt) _ttsSt.textContent = _ttsEnabled ? '已開(點任何地方即生效)' : '已關';
   updateCalUI();
 
   // 帳號 tab:顯示「已配對」狀態
@@ -445,7 +445,7 @@ function speak({ text, voice, rate, pitch }) {
   u.onerror = (e) => {
     _keepAlive.delete(u); stopWebMouth();
     const err = (e && e.error) || 'unknown';
-    const hint = err === 'not-allowed' ? '(瀏覽器政策:先點一下視窗任意處或「🔊 啟用語音」鈕)' : '';
+    const hint = err === 'not-allowed' ? '(瀏覽器政策:先點一下視窗任意處或「啟用語音」鈕)' : '';
     ttsLog('err', `播放失敗:${err}${hint}`);
   };
 
@@ -466,7 +466,7 @@ function playAudio({ audioBase64, mime }) {
     a.onplay = () => ttsLog('info', 'Azure 音檔開始播');
     a.onended = () => { if (_ttsAudio === a) _ttsAudio = null; };
     a.onerror = () => ttsLog('err', `音檔播放失敗(code=${a.error?.code ?? '?'})`);
-    a.play().catch((e) => ttsLog('err', `play() 失敗:${e.message}(可能是自動播放政策 → 先點一下「🔊 啟用語音」)`));
+    a.play().catch((e) => ttsLog('err', `play() 失敗:${e.message}(可能是自動播放政策 → 先點一下「啟用語音」)`));
   } catch (e) {
     ttsLog('err', `playAudio 例外:${e.message}`);
   }
@@ -482,7 +482,7 @@ window.characast.onTts((msg) => {
   }
 });
 
-// 「🔊 啟用語音」+「測試播放」按鈕
+// 「啟用語音」+「測試播放」按鈕
 $('tts-toggle')?.addEventListener('change', (e) => {
   _ttsEnabled = !!e.target.checked;
   window.characast.setSettings({ voice: { enabled: _ttsEnabled } });
@@ -493,7 +493,7 @@ $('tts-toggle')?.addEventListener('change', (e) => {
     if (st) st.textContent = _ttsUnlocked ? '✓ 已啟用' : '已開(點任何地方即生效)';
   } else {
     try { window.speechSynthesis.cancel(); } catch {}
-    if (st) st.textContent = '🔇 已關';
+    if (st) st.textContent = '已關';
   }
 });
 $('tts-test')?.addEventListener('click', () => {
@@ -676,7 +676,7 @@ function resoStop() {
 }
 
 // =====================================================
-// 🎙️ 歌唱陪練:錄一段清唱 → 降頻成 16k mono WAV → 上傳(只在主播按下時)
+// 歌唱陪練:錄一段清唱 → 降頻成 16k mono WAV → 上傳(只在主播按下時)
 // =====================================================
 const SINGCOACH_TARGET_SR = 16000, SINGCOACH_MAX_SECONDS = 300, SINGCOACH_MIN_SECONDS = 4;
 let _singRec = null;   // 錄音中狀態 { ctx, stream, src, proc, chunks, srcRate, t0, tick };null = 沒在錄
@@ -749,7 +749,7 @@ function setSingCoachHint(msg) { const h = $('singcoach-hint'); if (h) { h.textC
 function _setSingBtns(txt, disabled) {
   for (const id of ['singcoach-btn', 'qt-coachrec']) {
     const b = $(id); if (!b) continue;
-    if (txt != null) b.textContent = txt;
+    if (txt != null) b.querySelector('span').textContent = txt;
     if (disabled != null) b.disabled = disabled;
   }
 }
@@ -813,10 +813,10 @@ async function _singCoachStart() {
     mrec.ondataavailable = (e) => { if (e.data && e.data.size) blobs.push(e.data); };
     mrec.start(1000);   // 每秒切一塊,穩定
     _singRec = { ctx, stream, sysStream, mrec, blobs, mime, t0: Date.now(), tick: null, micGainNode, sysGainNode };
-    _setSingBtns('⏹ 停止', false);
+    _setSingBtns('停止錄音', false);
     _singRec.tick = setInterval(() => {
       const s = Math.floor((Date.now() - _singRec.t0) / 1000);
-      setSingCoachHint(`🔴 錄音中… ${_mmss(s)} —— 唱到想停就按「停止」(上限 ${_mmss(SINGCOACH_MAX_SECONDS)})`);
+      setSingCoachHint(`🔴 錄音中… ${_mmss(s)} —— 唱到想停就按「停止錄音」(上限 ${_mmss(SINGCOACH_MAX_SECONDS)})`);
       if (s >= SINGCOACH_MAX_SECONDS) _singCoachStop();   // 到上限自動停
     }, 500);
   } catch (e) {
@@ -847,7 +847,7 @@ async function _singCoachStop() {
   if (secs < SINGCOACH_MIN_SECONDS) {
     try { await rec.ctx.close(); } catch {}
     setSingCoachHint(`✗ 太短了(只 ${secs}s),多唱幾句再停`);
-    _setSingBtns('🎙️ 開始錄音', false);
+    _setSingBtns('開始錄音', false);
     return;
   }
   // 瀏覽器解碼 opus → 乾淨 PCM(沒有 ScriptProcessor 那種掉拍/雜訊)
@@ -859,7 +859,7 @@ async function _singCoachStop() {
   } catch (e) {
     try { await rec.ctx.close(); } catch {}
     setSingCoachHint('✗ 錄音解碼失敗:' + (e.message || e));
-    _setSingBtns('🎙️ 開始錄音', false);
+    _setSingBtns('開始錄音', false);
     return;
   }
   try { await rec.ctx.close(); } catch {}
@@ -873,9 +873,9 @@ async function _singCoachStop() {
   _heldUrl = URL.createObjectURL(new Blob([playWav], { type: 'audio/wav' }));
   const au = $('coach-audio'); if (au) au.src = _heldUrl;
   const pb = $('coach-playback'); if (pb) pb.style.display = '';
-  const sendBtn = $('coach-send'); if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = '📤 陪練評語'; }
+  const sendBtn = $('coach-send'); if (sendBtn) { sendBtn.disabled = false; sendBtn.querySelector('span').textContent = '陪練評語'; }
   setSingCoachHint(`✓ 錄好了(${_mmss(secs)})—— 可以先▶播放聽聽,按「陪練評語」要回饋`);
-  _setSingBtns('🎙️ 歌唱陪練', false);   // 重置(控制中心快速鈕回標籤;主錄音鈕等下藏)
+  _setSingBtns('歌唱陪練', false);   // 重置(控制中心快速鈕回標籤;主錄音鈕等下藏)
   // 暫存狀態:藏掉主錄音鈕(「↻ 重錄」已涵蓋重錄)→ 只剩 [📤 陪練評語][↻ 重錄] 兩顆同一排
   const sb = $('singcoach-btn'); if (sb) sb.style.display = 'none';
 }
@@ -884,8 +884,8 @@ async function _singCoachStop() {
 async function _singCoachSend() {
   if (!_heldWav) { setSingCoachHint('還沒有錄音,先按「開始錄音」'); return; }
   const result = $('singcoach-result'), sendBtn = $('coach-send');
-  if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = '⏳ 送出中…'; }
-  setSingCoachHint('⏳ AI 聽你唱中…(約 1~2 分鐘,可以先做別的)');
+  if (sendBtn) { sendBtn.disabled = true; sendBtn.querySelector('span').textContent = '送出中…'; }
+  setSingCoachHint('AI 聽你唱中…(約 1~2 分鐘,可以先做別的)');
   try {
     const songVal = ($('coach-song')?.value || '').trim();
     const lyrVal = ($('coach-lyrics')?.value || '').trim();
@@ -896,7 +896,7 @@ async function _singCoachSend() {
     const REASON = { no_gemini: '雲端還沒設定 Gemini 金鑰', plan: '歌唱陪練是 Pro 以上方案', no_audio: '沒錄到聲音', gemini_empty: '沒給出回饋,再按一次送出', aux_budget: '今日歌聲分析額度用完了,明天再來' };
     if (r?.ok && r.text) {
       setSingCoachHint(r.song ? `✓ 已聽你唱《${r.song}》` : '✓ 回饋來了');
-      if (result) { result.textContent = '🎙️ ' + _fmtCoach(r.text); result.style.display = ''; }
+      if (result) { result.textContent = _fmtCoach(r.text); result.style.display = ''; }
       if ($('coach-hist-wrap')?.open) loadCoachHistory();   // 歷史評語若展開著 → 把這次也刷進去
       // 評語只留在這張卡;要上直播畫面就直接視窗擷取「歌唱陪練」這張卡(不另開 overlay,少一份設定)
       // 成功也保留錄音與回放,主播可以邊聽錄音邊看建議;要重來就按「重錄」
@@ -906,7 +906,7 @@ async function _singCoachSend() {
   } catch (e) {
     setSingCoachHint('✗ 上傳失敗:' + (e.message || e) + '(錄音還在,可再按送出)');
   } finally {
-    if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = '📤 陪練評語'; }
+    if (sendBtn) { sendBtn.disabled = false; sendBtn.querySelector('span').textContent = '陪練評語'; }
   }
 }
 
@@ -918,15 +918,16 @@ async function persistMic() {
 }
 
 // ⚡ 快速開關(控制中心):跟分頁裡的勾選同一個狀態,兩邊互相同步
-function paintQuick(btnId, label, on) {
+function paintQuick(btnId, on) {
   const b = $(btnId); if (!b) return;
   b.classList.toggle('on', Boolean(on));   // 樣式走 .quick-toggle / .quick-toggle.on(styles.css)
-  b.innerHTML = `${label}　<b>${on ? '開' : '關'}</b>`;
+  b.setAttribute('aria-pressed', String(Boolean(on)));
+  b.querySelector('b').textContent = on ? '開' : '關';
 }
 // 歌聲共鳴:開關單一入口(分頁勾選 + 快速開關都走這)
 function setResoEnabled(on) {
   if ($('reso-enabled')) $('reso-enabled').checked = on;
-  paintQuick('qt-reso', '🎵 歌聲共鳴', on);
+  paintQuick('qt-reso', on);
   persistReso();
   if (on) resoStart(); else resoStop();
 }
@@ -978,9 +979,9 @@ async function loadCoachHistory() {
       return `<details style="margin-bottom:6px;border:1px solid var(--line,#2c2230);border-radius:8px;padding:6px 10px">`
         + `<summary style="cursor:pointer;font-size:13px;color:var(--text-dim,#aaa);display:flex;align-items:center;gap:6px">`
         + `<span style="flex:1">${song} <span style="opacity:.55">· ${ds}</span></span>`
-        + `<button type="button" data-coachdel="${esc(it.id)}" title="刪除這則" style="background:none;border:0;color:var(--danger,#ff7777);cursor:pointer;font-size:13px;padding:0 4px">🗑</button>`
+        + `<button type="button" data-coachdel="${esc(it.id)}" title="刪除這則" style="background:none;border:0;color:var(--danger,#ff7777);cursor:pointer;font-size:13px;padding:0 4px">刪除</button>`
         + `</summary>`
-        + `<div style="margin-top:6px;white-space:pre-wrap;line-height:1.8;font-size:14px">🎙️ ${esc(_fmtCoach(it.text))}</div></details>`;
+        + `<div style="margin-top:6px;white-space:pre-wrap;line-height:1.8;font-size:14px">${esc(_fmtCoach(it.text))}</div></details>`;
     }).join('');
     box.querySelectorAll('[data-coachdel]').forEach((b) => b.addEventListener('click', async (ev) => {
       ev.preventDefault(); ev.stopPropagation();   // 別連帶展開/收折那則
@@ -1023,14 +1024,16 @@ function renderSq(s) {
   const st = $('sq-status'), list = $('sq-list'), tg = $('sq-toggle');
   if (!st) return;
   if (!s || s.error) {
+    delete st.dataset.queueOpen;
     st.textContent = (s && /Pro/.test(s.error || '')) ? '點唱需 Pro 以上方案' : ('讀取失敗:' + ((s && s.error) || '未連線'));
     if (list) list.innerHTML = '';
     return;
   }
   _sqEnabled = s.enabled !== false;
-  const now = s.nowSinging ? `🎤 唱:${s.nowSinging.song}(${s.nowSinging.requester || ''})` : '目前沒在唱';
-  st.textContent = `${_sqEnabled ? '🟢 開放中' : '🔴 已關'} · ${now} · 待唱 ${s.count || 0} 首`;
-  if (tg) tg.textContent = _sqEnabled ? '🔴 關閉點唱' : '🟢 開放點唱';
+  const now = s.nowSinging ? `唱:${s.nowSinging.song}(${s.nowSinging.requester || ''})` : '目前沒在唱';
+  st.dataset.queueOpen = String(_sqEnabled);
+  st.textContent = `${_sqEnabled ? '開放中' : '已關'} · ${now} · 待唱 ${s.count || 0} 首`;
+  if (tg) tg.textContent = _sqEnabled ? '關閉點唱' : '開放點唱';
   if (list) {
     list.innerHTML = (s.queue || []).slice(0, 10).map((e) =>
       `${e.pos}. ${escTxt(e.song)} <span style="color:var(--muted,#888)">· ${escTxt(e.requester || '')}</span>`).join('<br>') || '<span class="hint">目前沒有待唱</span>';
@@ -1145,7 +1148,7 @@ async function startStt(tier) {
           _sttSpeaking = true; _sttSilentMs = 0;
           _sttUttStartAt = Date.now() - Math.round((_sttPre.length * frame.length / sr) * 1000);   // 含 pre-roll 的開口時間
           _sttChunks = _sttPre.slice(); _sttPre = [];      // 把開口前那幾框接上,第一個字不被吃掉
-          setSttHint('🎙️ 聽覺辨識中…');
+          setSttHint('聽覺辨識中…');
         }
         return;
       }
@@ -1326,7 +1329,7 @@ async function syncPerception() {
   } else {
     if (_sttTier || _sttStarting) stopStt();
     if (!_sttLocalOn) setSttHint('已關閉 — 打開上面的開關啟用 AI 聽覺');
-    else if (!cfg.sttEnabled) setSttHint('桌面端已開,但後台「🧠 AI 感知」尚未開「聽得到主播」');
+    else if (!cfg.sttEnabled) setSttHint('桌面端已開,但後台「AI 感知」尚未開「聽得到主播」');
   }
 
   // --- Vision 是實驗功能:這個帳號不能用(雲端 visionAvailable=false)→ 開關整個藏起來,不讓人開了卻沒反應
@@ -1341,7 +1344,7 @@ async function syncPerception() {
   } else {
     if (_visTier || _visStarting) stopVision();
     if (!_visLocalOn) setVisHint('已關閉 — 打開上面的開關啟用 AI 視覺');
-    else if (!cfg.visionEnabled) setVisHint('桌面端已開,但後台「🧠 AI 感知」尚未開「看得到畫面」');
+    else if (!cfg.visionEnabled) setVisHint('桌面端已開,但後台「AI 感知」尚未開「看得到畫面」');
   }
 
   // --- 聲音觸發畫面判讀:桌面視覺開 AND 後台看得到畫面 AND 雲端旗標(momentsEnabled) ---
@@ -1360,7 +1363,7 @@ async function syncPerception() {
 function setSttLocalOn(on) {
   _sttLocalOn = on;
   if ($('stt-enabled')) $('stt-enabled').checked = on;
-  paintQuick('qt-stt', '🧠 AI 聽覺', on);
+  paintQuick('qt-stt', on);
   window.characast.setSettings({ stt: { enabled: on } });
   if (!on && (_sttTier || _sttStarting)) { stopStt(); setSttHint('已關閉 — 打開開關啟用 AI 聽覺'); }
   else syncPerception();
@@ -1510,7 +1513,7 @@ function stopVision() {
 function setVisLocalOn(on) {
   _visLocalOn = on;
   if ($('vision-enabled')) $('vision-enabled').checked = on;
-  paintQuick('qt-vision', '🖼️ AI 視覺', on);
+  paintQuick('qt-vision', on);
   window.characast.setSettings({ vision: { enabled: on } });
   if (!on) stopMoments();   // 關視覺 → 立刻停暫存 + 清空畫面(不等下次同步)
   if (!on && (_visTier || _visStarting)) { stopVision(); setVisHint('已關閉 — 打開開關啟用 AI 視覺'); }
@@ -1782,12 +1785,12 @@ function renderZoneList() {
   for (const z of zones) {
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px';
-    const tag = z.mode === 'ocr' ? '🔢 讀數字' : '📈 變化率';
+    const tag = z.mode === 'ocr' ? '讀數字' : '變化率';
     const meta = document.createElement('span');
     meta.style.flex = '1';
     meta.textContent = `${z.label} · ${tag} · ${Math.round(z.rect.w*100)}×${Math.round(z.rect.h*100)}%`;
     const del = document.createElement('button');
-    del.className = 'ghost'; del.type = 'button'; del.textContent = '🗑'; del.style.padding = '2px 8px';
+    del.className = 'ghost'; del.type = 'button'; del.textContent = '刪除'; del.style.padding = '2px 8px';
     del.addEventListener('click', async () => {
       const g = effectiveGame(); if (!g || !_visHud[g]) return;
       _visHud[g].zones = (_visHud[g].zones || []).filter((x) => x.id !== z.id);

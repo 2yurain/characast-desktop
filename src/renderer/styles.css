@@ -99,6 +99,14 @@ button.danger { background: transparent; color: var(--err); border: 1px solid rg
 .card-meta { grid-column: 1 / -1; grid-row: 2; color: var(--text-dim); font-size: 10px; margin: 0; font-family: Consolas, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .status-card .hint-link { grid-column: 1 / -1 }
 
+@media (max-width: 820px) {
+  .status-card { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px }
+  .card-title { grid-column: 1 / -1 }
+  .card-pill { grid-column: 1; grid-row: 2; padding-inline: 6px }
+  .status-card > button { grid-column: 2; grid-row: 2 }
+  .card-meta { grid-row: 3 }
+}
+
 /* Settings expand */
 .settings {
   background: var(--panel); border: 1px solid var(--rule); border-radius: 8px;
@@ -142,6 +150,20 @@ details.howto[open] > summary::after { content: ' ▾' }
   display: inline-block;
 }
 
+/* 功能插圖獨立於按鈕文字，狀態切換時維持位置與尺寸。 */
+.ui-icon {
+  width: 20px; height: 20px; object-fit: contain;
+  margin-right: 5px; vertical-align: middle; pointer-events: none;
+}
+.tab-btn .ui-icon, .quick-toggle .ui-icon, .howto-title .ui-icon { width: 24px; height: 24px }
+.card-pill:is(.connected, .connecting, .error)::before, #sq-status[data-queue-open]::before {
+  content: ''; display: inline-block; width: 7px; height: 7px;
+  border-radius: 50%; background: currentColor; margin-right: 5px; vertical-align: 1px;
+}
+
+#sq-status[data-queue-open="true"]::before { background: var(--ok) }
+#sq-status[data-queue-open="false"]::before { background: var(--err) }
+
 /* === Tabs === */
 .tabs-nav {
   display: flex;
@@ -163,7 +185,7 @@ details.howto[open] > summary::after { content: ' ▾' }
   border-bottom: 2px solid transparent;
   transition: color 0.15s, border-color 0.15s;
 }
-.tab-btn:hover { color: var(--text) }
+.tab-btn:hover { color: var(--text); background: rgba(139, 123, 255, .1) }
 .tab-btn.active {
   color: var(--accent);
   border-bottom-color: var(--accent);
@@ -189,11 +211,16 @@ details.howto[open] > summary::after { content: ' ▾' }
   margin: 0; cursor: pointer;
 }
 .quick-toggle:hover { border-color: var(--accent); background: transparent }
-.quick-toggle b { color: var(--text-mute); font-weight: 700 }
+.quick-toggle b { margin-left: 9px; color: var(--text-mute); font-weight: 700 }
 .quick-toggle.on { background: rgba(130, 217, 107, 0.12); border-color: rgba(130, 217, 107, 0.5) }
 .quick-toggle.on b { color: var(--ok) }
 .quick-toggle.action { border-color: var(--accent); color: var(--accent) }   /* 動作型(歌唱陪練)*/
 .quick-toggle.action:hover { background: rgba(139, 123, 255, 0.1) }
+
+@media (max-width: 620px) {
+  .quick-toggle { padding-inline: 8px }
+  .quick-toggle b { margin-left: 6px }
+}
 
 /* form row / col(設定表單格線) */
 .form-row { display: flex; gap: 12px }

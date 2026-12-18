@@ -11,7 +11,7 @@
 ## 第一次設定
 
 1. 上 [characast.co/app.html](https://characast.co/app.html) 登入
-2. 找「🖥️ Desktop Client」面板 → 點「產生配對碼」(6 位大字)
+2. 找「Desktop Client」面板 → 點「產生配對碼」(6 位大字)
 3. 回桌面程式輸入配對碼
 
 ### OBS
