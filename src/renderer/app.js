@@ -18,6 +18,7 @@ async function applyView() {
   if (hasToken) {
     await refreshStatusCards(status);
     await fillSettingsForm();
+    loadSq();
   }
 }
 
@@ -61,7 +62,7 @@ async function refreshStatusCards(s) {
   if ($('np-status')) {
     const np = s.nowPlaying || {};
     $('np-status').textContent = !np.supported ? '此平台不支援播放器偵測，可使用後台手動設定或點唱清單。'
-      : !np.enabled ? '未啟用 · 使用手動設定或點唱清單'
+      : !np.enabled ? '未啟用，目前使用手動歌名或點唱清單'
       : np.current ? `${s.cloud.authed ? '已送出歌名' : '等待雲端連線'}：${np.current}` : '偵測中 · 等待 PotPlayer / VLC 開啟歌曲';
     $('np-enabled').disabled = !np.supported;
   }
@@ -108,7 +109,12 @@ document.addEventListener('click', (e) => {
 
 // Tab 切換
 function switchTab(name) {
-  document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === name);
+    if (b.dataset.tab === name) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  document.querySelector('.tab-scroll').scrollTop = 0;
   document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.tab === name));
 }
 document.querySelectorAll('.tab-btn').forEach((btn) => {
@@ -1335,7 +1341,7 @@ async function syncPerception() {
   // --- Vision 是實驗功能:這個帳號不能用(雲端 visionAvailable=false)→ 開關整個藏起來,不讓人開了卻沒反應
   //     舊版雲端沒帶這欄 → undefined → 照舊顯示
   const visAvail = cfg.visionAvailable !== false;
-  for (const id of ['vision-section', 'qt-vision']) { const el = $(id); if (el) el.style.display = visAvail ? '' : 'none'; }
+  for (const id of ['vision-section', 'vision-calibration', 'qt-vision']) { const el = $(id); if (el) el.style.display = visAvail ? '' : 'none'; }
 
   // --- Vision(眼睛):桌面開關 AND 後台 AI 感知 ---
   if (visAvail && _visLocalOn && cfg.visionEnabled) {

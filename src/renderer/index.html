@@ -13,7 +13,7 @@
 <body>
 
 <div class="topbar">
-  <div class="brand">Chara<span>Cast</span> Desktop</div>
+  <div class="brand">CharaCast <span>Desktop</span></div>
   <div class="version" id="app-version">v…</div>
 </div>
 
@@ -58,18 +58,16 @@
     </div>
 
     <!-- 快速開關(控制中心):即時開關的功能集中在這,詳細設定仍在各分頁 -->
-    <div style="margin:14px 0 4px">
-      <div style="display:flex;gap:10px;flex-wrap:wrap">
-        <button type="button" id="qt-coachrec" class="quick-toggle action"><img class="ui-icon" src="../../assets/habit-icons/sing-record.webp" alt=""><span>歌唱陪練</span></button>
-        <button type="button" id="qt-reso" class="quick-toggle"><img class="ui-icon" src="../../assets/habit-icons/sing-vibrato.webp" alt="">歌聲共鳴<b></b></button>
-        <button type="button" id="qt-stt" class="quick-toggle"><img class="ui-icon" src="../../assets/habit-icons/sing-along.webp" alt="">AI 聽覺<b></b></button>
-        <button type="button" id="qt-vision" class="quick-toggle"><img class="ui-icon" src="../../assets/habit-icons/habit-photo.webp" alt="">AI 視覺<b></b></button>
-      </div>
+    <div class="quick-actions" role="group" aria-label="快速控制">
+      <button type="button" id="qt-coachrec" class="quick-toggle action"><img class="ui-icon" src="../../assets/habit-icons/sing-record.webp" alt=""><span>歌唱陪練</span></button>
+      <button type="button" id="qt-reso" class="quick-toggle"><img class="ui-icon" src="../../assets/habit-icons/sing-vibrato.webp" alt="">歌聲共鳴<b></b></button>
+      <button type="button" id="qt-stt" class="quick-toggle"><img class="ui-icon" src="../../assets/habit-icons/sing-along.webp" alt="">AI 聽覺<b></b></button>
+      <button type="button" id="qt-vision" class="quick-toggle"><img class="ui-icon" src="../../assets/habit-icons/habit-photo.webp" alt="">AI 視覺<b></b></button>
     </div>
 
     <!-- Tabs:OBS / 進階 / 帳號 -->
-    <div class="tabs-nav" role="tablist">
-      <button class="tab-btn active" data-tab="sing"><img class="ui-icon" src="../../assets/habit-icons/study-podcast.webp" alt="">唱歌</button>
+    <div class="tabs-nav" role="group" aria-label="功能分頁">
+      <button class="tab-btn active" aria-current="page" data-tab="sing"><img class="ui-icon" src="../../assets/habit-icons/study-podcast.webp" alt="">唱歌</button>
       <button class="tab-btn" data-tab="vts"><img class="ui-icon" src="../../assets/habit-icons/cast-host.webp" alt="">VTuber</button>
       <button class="tab-btn" data-tab="advanced"><img class="ui-icon" src="../../assets/habit-icons/cast-controls.webp" alt="">進階</button>
       <button class="tab-btn" data-tab="account"><img class="ui-icon" src="../../assets/habit-icons/cast-settings.webp" alt="">設定</button>
@@ -77,7 +75,7 @@
 
     <div class="tab-scroll">
     <!-- Tab: 唱歌(每天會用的:點唱 + 歌唱陪練 + 麥克風 + 共鳴)-->
-    <div class="tab-pane active" data-tab="sing">
+    <div class="tab-pane cards active" data-tab="sing">
       <!-- 🎵 點唱歌單:觀眾點的歌(desktopToken 控制,同後台 /me/songqueue)-->
       <div class="howto">
         <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/fun-album.webp" alt="">點唱歌單</div>
@@ -87,15 +85,15 @@
           <button type="button" id="sq-next">下一首</button>
           <button type="button" id="sq-skip" class="ghost">跳過</button>
           <button type="button" id="sq-clear" class="ghost" style="color:#FF6E86;border-color:rgba(255,110,134,0.35)">清空</button>
-          <button type="button" id="sq-refresh" class="ghost">↻</button>
+          <button type="button" id="sq-refresh" class="ghost" aria-label="重新整理歌單" title="重新整理歌單">↻</button>
         </div>
         <div id="sq-list" style="margin-top:10px;font-size:13px;line-height:1.9;color:var(--text,#eee)"></div>
         <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#2c2230)">
-          <div class="howto-title">正在唱 · 歌名同步</div>
+          <div class="howto-title">歌名同步</div>
           <label class="check-row"><input id="np-enabled" type="checkbox"> <span>偵測 PotPlayer / VLC 的歌名（Windows）</span></label>
-          <div class="hint">開啟後只將播放器視窗標題傳給雲端，不傳伴奏檔案或聲音。建議檔名：歌名 - 原唱.mp3。暫停播放仍會顯示歌名；停止或關閉播放器才清除。</div>
+          <div class="hint">只傳播放器標題。暫停時保留歌名，停止播放後清除。</div>
           <div class="hint" id="np-status" role="status">未啟用</div>
-          <div class="hint">後台 → OBS 畫面 →「正在唱」可手動改歌名、回到自動及複製 OBS 網址。需 Pro 以上。</div>
+          <div class="hint">後台「畫面 → 正在唱」可改歌名或複製網址（Pro）。</div>
         </div>
         <!-- 🎵 歌聲共鳴:同一張卡的下半段(抓共用麥 → 推 OBS 共鳴 overlay)-->
         <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#2c2230)">
@@ -104,23 +102,23 @@
           <div style="margin-top:10px;height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden">
             <i id="reso-meter" style="display:block;height:100%;width:0;border-radius:999px;background:#28dc96;transition:width .1s linear"></i>
           </div>
-          <div class="hint" id="reso-hint" style="margin-top:6px">需 cloud 已連線。開啟後唱歌,OBS 的共鳴 overlay 就會動。</div>
+          <div class="hint" id="reso-hint" style="margin-top:6px">需連線 CharaCast Cloud 並在 OBS 加入共鳴來源。</div>
         </div>
       </div>
 
       <!-- 🎙️ 歌唱陪練:錄一段唱上雲(Gemini 聽,伴奏可)→ 回饋(需 Pro+ 與 cloud 已連線)-->
       <div class="howto" style="margin-top:18px">
         <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/sing-record.webp" alt="">歌唱陪練</div>
-        <details class="note"><summary>說明</summary><p class="howto-note" style="margin:4px 0 8px">按「開始」唱、唱到想停(例如唱完一段副歌)再按「停止並送出」→ 聽完只評這一次(不跟上次比,避免亂掰)<br><b>開伴奏唱也可以</b> —— 而且伴奏讓 mic 收得到的話,反而更能判音準(對不對得上和聲);想要乾淨人聲就把伴奏走耳機<br>只在你送出才上傳,聽完即丟、不保存音檔;上限 5 分鐘</p></details>
-        <input id="coach-question" type="text" maxlength="120" placeholder="想問陪練什麼?(留空=整體聽聽)例:我高音怎麼樣?" style="width:100%;margin-bottom:6px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px">
-        <input id="coach-song" type="text" maxlength="60" placeholder="這次唱哪首(留空=用點唱清單那首)" style="width:100%;margin-bottom:8px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px">
+        <details class="note"><summary>說明</summary><p class="howto-note" style="margin:4px 0 8px">停止錄音後可以先試聽，按「陪練評語」才會上傳。每次最多 5 分鐘，分析後不保留錄音。</p></details>
+        <input id="coach-question" type="text" maxlength="120" placeholder="想問的問題，例如副歌的高音穩嗎？" style="width:100%;margin-bottom:6px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px">
+        <input id="coach-song" type="text" maxlength="60" placeholder="歌名（留空沿用點唱清單）" style="width:100%;margin-bottom:8px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px">
         <!-- 📝 歌詞:想精準對照歌詞、不聽錯字就自己填(任何歌都行;填一次按歌名記住,下次自動帶入)。不填 = 純靠聽,可能聽錯字 -->
         <details class="note" id="coach-lyr-wrap" style="margin-bottom:8px">
-          <summary><img class="ui-icon" src="../../assets/habit-icons/habit-journal.webp" alt="">歌詞(想精準對照歌詞、不聽錯字 → 請自行填入)</summary>
+          <summary><img class="ui-icon" src="../../assets/habit-icons/habit-journal.webp" alt="">對照歌詞（選填）</summary>
           <textarea id="coach-lyrics" rows="4" placeholder="貼上這首的歌詞 → 對照著聽、不會把字聽錯(不填的話會純靠聽,可能聽錯字)。填一次會記住,下次唱同一首自動帶入,不用再貼。" style="width:100%;margin-top:6px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px;resize:vertical"></textarea>
           <div class="hint" id="coach-lyr-hint" style="margin-top:4px"></div>
         </details>
-        <label class="check-row" style="margin-bottom:8px"><input id="coach-mix" type="checkbox"> <span>一起收伴奏(系統音)</span></label>
+        <label class="check-row" style="margin-bottom:8px"><input id="coach-mix" type="checkbox"> <span>錄製伴奏（系統音訊）</span></label>
         <!-- 🎚️ 音量比例:每人麥 / 音效卡不同,自己調到「人聲清楚、伴奏不蓋」;錄音中拉也即時生效 -->
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:12px;color:var(--text-dim,#aaa)">
           <span style="width:48px">人聲</span>
@@ -145,7 +143,7 @@
         <div id="singcoach-result" style="margin-top:8px;display:none;line-height:1.85;font-size:15.5px;white-space:pre-wrap;border-top:1px solid rgba(255,255,255,.1);padding-top:10px"></div>
         <!-- 📜 歷史評語:過去的評語都收在這,回看不用重錄(整段收折、每首再收折)-->
         <details class="note" id="coach-hist-wrap" style="margin-top:12px">
-          <summary><img class="ui-icon" src="../../assets/habit-icons/habit-read.webp" alt="">歷史評語(回看不用重錄)</summary>
+          <summary><img class="ui-icon" src="../../assets/habit-icons/habit-read.webp" alt="">歷史評語</summary>
           <div id="coach-hist" style="margin-top:6px"></div>
         </details>
       </div>
@@ -153,16 +151,16 @@
     </div>
 
     <!-- Tab: VTuber(VTube Studio) -->
-    <div class="tab-pane" data-tab="vts">
+    <div class="tab-pane howto" data-tab="vts">
       <details class="howto">
-        <summary class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/study-read.webp" alt="">讓 AI 角色變成會動的 VTuber(4 步)</summary>
+        <summary class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/study-read.webp" alt="">VTube Studio 連線教學</summary>
         <ol class="howto-list">
           <li>開 <strong>VTube Studio</strong> → 設定 → <strong>啟用 API</strong>(預設 port 8001)</li>
           <li>下方勾「啟用」→ 點「連線 / 授權」→ <strong>回 VTS 按「允許」</strong>那個外掛視窗</li>
           <li>在 VTS 幫常用表情各設一個<strong>快捷鍵(Hotkey)</strong>,把名稱填到下面對應的情緒</li>
           <li>嘴型:把模型嘴巴的 InputParameter 綁到 <code>MouthOpen</code> 或自建的 <code>CharaCastMouth</code></li>
         </ol>
-        <div class="howto-note">需要先點視窗最下方的「點一下啟用語音」(瀏覽器規定首次要手動解鎖),AI 才出得了聲、嘴型才會跟著動。</div>
+        <div class="howto-note">在「設定」開啟 AI 語音，再點一下視窗啟用播放。</div>
       </details>
       <label class="check-row">
         <input id="vts-enabled" type="checkbox"> <span>啟用 VTube Studio 連動</span>
@@ -283,38 +281,41 @@
     </div>
 
     <!-- Tab: 進階 -->
-    <div class="tab-pane" data-tab="advanced">
+    <div class="tab-pane cards" data-tab="advanced">
       <!-- 🧠 AI 聽覺(本地 whisper STT,WebGPU)-->
       <div class="howto">
-        <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/sing-along.webp" alt="">AI 聽覺(語音辨識)</div>
+        <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/sing-along.webp" alt="">AI 聽覺（語音辨識）</div>
         <details class="note"><summary>說明</summary><p class="howto-note" style="margin:4px 0 8px">這台會用 GPU 本地辨識「設定」分頁選的麥克風<br>只把逐字短文字當脈絡送上雲,不傳聲音檔、不存逐字稿</p></details>
         <label class="check-row">
           <input id="stt-enabled" type="checkbox"> <span>AI 聽覺</span>
         </label>
-        <div class="hint" id="stt-hint" style="margin-top:6px">開啟後,還需後台「AI 感知」也開「聽得到主播」才會上工</div>
+        <div class="hint" id="stt-hint" style="margin-top:6px">需在後台「AI 感知」開啟「聽得到主播」。</div>
       </div>
 
       <!-- 🖼️ AI 視覺(差異閘 + 本地 CLIP 場景分類)— 實驗功能:雲端回 visionAvailable=false 時整塊藏起 -->
       <div class="howto" id="vision-section" style="margin-top:18px">
-        <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/habit-photo.webp" alt="">AI 視覺(場景感知)</div>
+        <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/habit-photo.webp" alt="">AI 視覺（場景感知）</div>
         <details class="note"><summary>說明</summary><p class="howto-note" style="margin:4px 0 8px">需 OBS 已連線。這台會定時截「目前場景」用 GPU 本地判斷畫面在幹嘛(團戰/聊天/唱歌…)<br>只把短描述當脈絡送上雲,不傳畫面圖檔</p></details>
         <label class="check-row">
           <input id="vision-enabled" type="checkbox"> <span>AI 視覺</span>
         </label>
-        <div class="hint" id="vision-hint" style="margin-top:6px">開啟後,還需後台「AI 感知」也開「看得到畫面」+ OBS 已連線才會上工</div>
+        <div class="hint" id="vision-hint" style="margin-top:6px">需連線 OBS 並在後台「AI 感知」開啟「看得到畫面」。</div>
 
-        <!-- Layer 2 校準:教這款遊戲的細場景(團戰/結算…)-->
-        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#2a2738)">
-          <div style="font-weight:600;margin-bottom:4px"><img class="ui-icon" src="../../assets/habit-icons/x-target.webp" alt="">校準這款遊戲(進階,選用)</div>
+      </div>
+
+      <!-- 框選遊戲畫面時需要完整寬度，顯示條件與 AI 視覺相同。 -->
+      <details class="howto" id="vision-calibration" open>
+        <summary class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/x-target.webp" alt="">遊戲畫面校準</summary>
+        <div>
           <details class="note"><summary>說明</summary><p class="howto-note" style="margin:4px 0 8px">教 AI 認這款遊戲「<strong>每次長得都很像的大事件畫面</strong>」(勝利 / 結算 / 死亡 / 五殺…自己命名)<br>自由新增場景 → 每個場景按「＋擷取」存幾張(多角度更準)<br>⚠ 行為(團戰 / 走位)few-shot 抓不準,那種改用下面的「框選區」<br>離線也能校:用別人的畫面 / VOD,自己填遊戲名即可</p></details>
-          <label style="font-size:13px">遊戲名稱(校準檔 key)</label>
+          <label for="cal-game-input">遊戲名稱</label>
           <input id="cal-game-input" maxlength="80" placeholder="例:傳說對決(直播中會自動帶入 Twitch 分類)"
                  style="width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px">
           <div id="cal-game-hint" class="hint" style="margin:4px 0 8px">　</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <input id="cal-new-name" maxlength="24" placeholder="場景名(例:五殺畫面)"
                    style="flex:1;min-width:140px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px">
-            <button id="cal-add" class="ghost" type="button">＋ 新增場景</button>
+            <button id="cal-add" class="ghost" type="button" style="margin-top:0">＋ 新增場景</button>
           </div>
           <div id="cal-list" style="margin-top:8px;display:flex;flex-direction:column;gap:4px"></div>
           <div class="hint" id="cal-hint" style="margin-top:6px"></div>
@@ -340,7 +341,7 @@
             <div class="hint" id="kf-hint" style="margin-top:6px">尚未框選任何區域</div>
           </div>
         </div>
-      </div>
+      </details>
 
     </div>
     </div><!-- /tab-scroll -->
@@ -348,7 +349,7 @@
     <div class="footer">
     <!-- Log(可折疊,預設收起)-->
     <details class="log-section">
-      <summary><img class="ui-icon" src="../../assets/habit-icons/study-notes.webp" alt="">即時 log</summary>
+      <summary><img class="ui-icon" src="../../assets/habit-icons/study-notes.webp" alt="">即時紀錄</summary>
       <div id="log-list" class="log-list"></div>
     </details>
     </div><!-- /footer -->
