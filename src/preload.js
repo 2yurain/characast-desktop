@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('characast', {
   songQueueAction: (action) => ipcRenderer.invoke('songqueue:action', action),
   // Vision:跟 main 要 OBS 目前畫面縮圖(base64);CLIP 看完的短描述 → main → cloud
   getObsScreenshot: (opts) => ipcRenderer.invoke('obs:screenshot', opts),
+  sendScoreboard: (scores) => ipcRenderer.send('streamer:scoreboard', scores),
   sendStreamerVision: (text) => ipcRenderer.send('streamer:vision', text),
   // 聲音觸發畫面判讀:主播有反應時,把反應前後幾張畫面 → main → cloud(只在觸發時送)
   sendVisionMoment: (payload) => ipcRenderer.send('streamer:moment', payload),

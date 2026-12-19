@@ -169,18 +169,35 @@ class ObsClient extends EventEmitter {
    * 不能指定檔名,所以存完拿到路徑後在同資料夾改名:「[類別] 原檔名」(失敗就保留原檔)。
    */
   async saveReplay(category, requester) {
-    if (!this.connected || !this.obs) return { ok: false, reason: 'obs 未連' };
+    if (!this.connected || !this.obs) return { ok: false, reason: 'obs_offline' };
+    if (this._savingReplay) return { ok: false, reason: 'replay_busy' };
+    this._savingReplay = true;
+    const obs = this.obs;
+    let timer, onSaved;
+    // 狀態查詢、啟動或儲存其中一次無回應也必須釋放鎖，避免後面的剪輯全部卡住。
+    const timedOut = Symbol('timeout');
+    const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(timedOut), 10000); });
+    const bounded = promise => Promise.race([promise, deadline]);
     try {
       // 緩衝沒在跑 → 不要冷啟動後硬存(裡面是空的、必失敗)。先幫它起來,叫使用者等幾秒再喊。
-      const st = await this.obs.call('GetReplayBufferStatus').catch(() => null);
+      const st = await bounded(obs.call('GetReplayBufferStatus').catch(() => null));
+      if (st === timedOut) return { ok: false, reason: 'timeout' };
+      if (!this.connected || this.obs !== obs) return { ok: false, reason: 'obs_offline' };
       if (st && !st.outputActive) {
-        await this.startReplayBuffer();
+        const started = await bounded(this.startReplayBuffer());
+        if (started === timedOut) return { ok: false, reason: 'timeout' };
+        if (!started) return { ok: false, reason: 'replay_disabled' };
         this.emit('log', { level: 'warn', msg: 'obs:重播緩衝剛啟動,要先跑幾秒累積內容,等一下再喊一次「剪精華」' });
         return { ok: false, reason: 'replay_warming', msg: '重播緩衝剛開始跑,過幾秒再喊一次就剪得到' };
       }
-      await this.obs.call('SaveReplayBuffer');
-      let savedPath = null;
-      try { const r = await this.obs.call('GetLastReplayBufferReplay'); savedPath = r?.savedReplayPath || null; } catch { /* 舊版可能沒這 request */ }
+      // SaveReplayBuffer 的回應早於寫檔，立即讀最後一次重播可能改到上一段。
+      const saved = new Promise(resolve => {
+        onSaved = event => resolve(event?.savedReplayPath || null);
+        obs.on('ReplayBufferSaved', onSaved);
+      });
+      const result = await bounded(Promise.all([obs.call('SaveReplayBuffer'), saved]));
+      if (result === timedOut || !result[1]) return { ok: false, reason: 'timeout' };
+      let savedPath = result[1];
 
       // 改名加上類別(+ 兌換者),例:「[神操作 by 阿明] Replay 2026-06-01 14-32-10.mp4」
       if (savedPath) {
@@ -205,7 +222,11 @@ class ObsClient extends EventEmitter {
     } catch (e) {
       const m = String(e?.message || e);
       this.emit('log', { level: 'err', msg: `obs:存重播失敗(緩存還沒跑滿 / 未啟用?):${m}` });
-      return { ok: false, reason: m };
+      return { ok: false, reason: 'save_failed' };
+    } finally {
+      clearTimeout(timer);
+      if (onSaved) obs.off('ReplayBufferSaved', onSaved);
+      this._savingReplay = false;
     }
   }
 

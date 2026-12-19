@@ -175,6 +175,8 @@ async function fillSettingsForm() {
   paintQuick('qt-stt', _sttLocalOn);
   // 🖼️ 啟用 AI 視覺:還原桌面端開關(無設定 → 預設開)+ 載入 Layer 2 校準檔
   _visLocalOn = s.vision ? Boolean(s.vision.enabled) : true;
+  _allowPictures = s.vision?.allowPictures === true;
+  $('moments-enabled').checked = _allowPictures;
   if ($('vision-enabled')) $('vision-enabled').checked = _visLocalOn;
   paintQuick('qt-vision', _visLocalOn);
   _visProfiles = (s.visionProfiles && typeof s.visionProfiles === 'object') ? s.visionProfiles : {};
@@ -1098,7 +1100,10 @@ const VAD_PREROLL = 3;             // 開口前保留幾個音框(~0.8s)避免�
 let _sttTier = null;               // 目前載入的模型等級(null = 未啟用)
 let _sttTranscriber = null;
 let _sttStream = null, _sttCtx = null, _sttProc = null, _sttSilent = null;
-let _sttChunks = [], _sttBusy = false, _sttStarting = false;
+let _sttChunks = [], _sttEpoch = 0, _sttStarting = false;
+const speechQueue = perceptionCore.createSpeechQueue(transcribeUtterance,
+  () => appendLog({ level: 'warn', msg: 'STT 忙碌，已略過最舊的待辨識片段。可調低模型等級。' }),
+  e => appendLog({ level: 'warn', msg: 'STT 辨識失敗 ' + e.message }));
 let _sttSpeaking = false, _sttSilentMs = 0, _sttPre = [];   // VAD 狀態
 let _sttLocalOn = true;   // 桌面端開關(跟後台 AI 感知 AND);預設開,沿用既有行為
 
@@ -1107,6 +1112,8 @@ function setSttHint(msg) { const h = $('stt-hint'); if (h) h.textContent = msg; 
 async function startStt(tier) {
   if (_sttStarting || _sttTier) return;
   _sttStarting = true;
+  const epoch = ++_sttEpoch;
+  let transcriber, device = 'GPU';
   const model = STT_MODELS[tier] || STT_MODELS.medium;
   try {
     setSttHint('載入語音模型中…(首次會下載,請稍候)');
@@ -1117,22 +1124,29 @@ async function startStt(tier) {
     // 先試 WebGPU(吃 GPU),失敗(無 WebGPU / 模型太大爆緩衝)再退回 wasm(CPU)
     const dtype = STT_DTYPE[tier] || 'fp32';
     try {
-      _sttTranscriber = await pipeline('automatic-speech-recognition', model, { device: 'webgpu', dtype });
+      transcriber = await pipeline('automatic-speech-recognition', model, { device: 'webgpu', dtype });
     } catch (e) {
       appendLog({ level: 'warn', msg: `STT:WebGPU 載入失敗,改用 CPU(${e.message})` });
-      _sttTranscriber = await pipeline('automatic-speech-recognition', model, { device: 'wasm', dtype: STT_DTYPE_WASM[tier] || 'fp32' });
+      if (epoch !== _sttEpoch) return;
+      device = 'CPU';
+      transcriber = await pipeline('automatic-speech-recognition', model, { device: 'wasm', dtype: STT_DTYPE_WASM[tier] || 'fp32' });
     }
 
     // 抓麥(跟歌聲共鳴各開各的;裝置用共用的 #mic-device)
     const deviceId = $('mic-device')?.value || '';
-    _sttStream = await navigator.mediaDevices.getUserMedia({ audio: {
+    if (epoch !== _sttEpoch) return;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: {
       deviceId: deviceId ? { exact: deviceId } : undefined,
       echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
 
+    if (epoch !== _sttEpoch) { stream.getTracks().forEach(t => t.stop()); return; }
+    _sttStream = stream;
+    _sttTranscriber = transcriber;
     appendLog({ level: 'info', msg: 'STT:模型就緒 ✓,開麥中…' });
     // whisper 要 16kHz 單聲道 → 直接開 16k 的 AudioContext,瀏覽器幫忙重取樣
     _sttCtx = new AudioContext({ sampleRate: 16_000 });
     if (_sttCtx.state === 'suspended') await _sttCtx.resume().catch(() => {});
+    if (epoch !== _sttEpoch) return;
     appendLog({ level: 'info', msg: `STT:AudioContext sr=${_sttCtx.sampleRate} state=${_sttCtx.state}` });
     const src = _sttCtx.createMediaStreamSource(_sttStream);
     _sttProc = _sttCtx.createScriptProcessor(4096, 1, 1);
@@ -1140,7 +1154,7 @@ async function startStt(tier) {
     src.connect(_sttProc); _sttProc.connect(_sttSilent); _sttSilent.connect(_sttCtx.destination);
     const sr = _sttCtx.sampleRate;
     _sttProc.onaudioprocess = (e) => {
-      if (!_sttTier) return;
+      if (!_sttTier || epoch !== _sttEpoch) return;
       const frame = new Float32Array(e.inputBuffer.getChannelData(0));   // 複製一份(原 buffer 會被重用)
       const frameMs = (frame.length / sr) * 1000;
       let sq = 0; for (let i = 0; i < frame.length; i++) sq += frame[i] * frame[i];
@@ -1170,58 +1184,71 @@ async function startStt(tier) {
 
     _sttTier = tier;
     _sttStarting = false;
-    setSttHint('✓ AI 聽覺已開 — 偵測到說話才辨識(本地 GPU)');
+    if (_allowPictures) syncPerception();
+    setSttHint('聽覺已開，使用本機 ' + device + ' 辨識');
     appendLog({ level: 'info', msg: `STT:已啟用(${tier} / ${model},語音偵測模式)` });
   } catch (e) {
-    _sttStarting = false;
+    if (epoch !== _sttEpoch) return;
     stopStt();
     setSttHint('⚠ 語音辨識啟動失敗:' + (e.message || e));
     appendLog({ level: 'err', msg: `STT:啟動失敗 ${e.message || e}` });
   }
 }
 
-async function flushStt(uttStart = Date.now(), uttEnd = Date.now()) {
-  if (_sttBusy || !_sttTranscriber || !_sttChunks.length) return;
-  _sttBusy = true;
-  try {
-    const total = _sttChunks.reduce((n, a) => n + a.length, 0);
-    const audio = new Float32Array(total);
-    let off = 0; for (const a of _sttChunks) { audio.set(a, off); off += a.length; }
-    _sttChunks = [];
-    if (total < STT_MIN_SAMPLES) return;                        // 太短的零碎聲不轉(VAD 已先擋掉靜音)
-    const res = await _sttTranscriber(audio, { language: 'zh', task: 'transcribe' });
-    const raw = String(res?.text || '').trim();
-    // ① 去掉 whisper 的非語音註記:(咳)(笑)（音樂）[掌聲]【字幕】… 括號內容
-    let text = raw.replace(/[（(【\[][^）)】\]]*[）)】\]]/g, '')
-                  .replace(/[\s,，、。.!?！?~…]+$/u, '').trim();
-    // ①.5 簡轉繁(在幻覺過濾前轉 → HALLUC 繁體規則才對得上)
-    const conv = await ensureS2T();
-    if (conv && text) { try { text = conv(text); } catch { /* 轉換失敗維持原樣 */ } }
-    // ② 幻覺/雜訊過濾:剩太短、沒有任何中英數(純標點)、或 whisper 固定幻覺句 → 丟
-    const HALLUC = /^(字幕|請不吝|謝謝(大家)?(觀看|收看)|不吝點贊|請訂閱|下次再見|MING|by )/;
-    const hasWord = /[一-鿿a-zA-Z0-9]/.test(text);
-    if (text.length > 1 && hasWord && !HALLUC.test(text)) {
-      window.characast.sendStreamerSpeech(text);
-      appendLog({ level: 'info', msg: `STT 🎙️ 辨識:「${text}」→ 已上雲` });
-      momentFromSpeech(text, uttStart, uttEnd);   // 講到反應詞 / 剛剛很大聲 → 送畫面給 AI 看
+function flushStt(uttStart, uttEnd) {
+  const chunks = _sttChunks;
+  _sttChunks = [];
+  if (!_sttTranscriber || !chunks.length) return;
+  speechQueue.add({ chunks, uttStart, uttEnd, epoch: _sttEpoch, transcriber: _sttTranscriber });
+}
 
-      setSttHint(`✓ 聽到了:「${text.slice(0, 24)}${text.length > 24 ? '…' : ''}」`);
-    } else if (raw) {
-      appendLog({ level: 'info', msg: `STT:略過非語音/雜訊「${raw.slice(0, 16)}」` });
-    }
-  } catch (e) {
-    appendLog({ level: 'warn', msg: `STT:辨識失敗(略過此段)${e.message || e}` });
-  } finally { _sttBusy = false; }
+async function transcribeUtterance({ chunks, uttStart, uttEnd, epoch, transcriber }) {
+  if (epoch !== _sttEpoch) return;
+  const total = chunks.reduce((n, a) => n + a.length, 0);
+  const audio = new Float32Array(total);
+  let off = 0; for (const a of chunks) { audio.set(a, off); off += a.length; }
+  if (total < STT_MIN_SAMPLES) return;                        // 太短的零碎聲不轉(VAD 已先擋掉靜音)
+  const res = await transcriber(audio, { language: 'zh', task: 'transcribe' });
+  if (epoch !== _sttEpoch) return;
+  const raw = String(res?.text || '').trim();
+  // ① 去掉 whisper 的非語音註記:(咳)(笑)（音樂）[掌聲]【字幕】… 括號內容
+  let text = raw.replace(/[（(【\[][^）)】\]]*[）)】\]]/g, '')
+                .replace(/[\s,，、。.!?！?~…]+$/u, '').trim();
+  // ①.5 簡轉繁(在幻覺過濾前轉 → HALLUC 繁體規則才對得上)
+  const conv = await ensureS2T();
+  if (conv && text) { try { text = conv(text); } catch { /* 轉換失敗維持原樣 */ } }
+  // ② 幻覺/雜訊過濾:剩太短、沒有任何中英數(純標點)、或 whisper 固定幻覺句 → 丟
+  const HALLUC = /^(字幕|請不吝|謝謝(大家)?(觀看|收看)|不吝點贊|請訂閱|下次再見|MING|by )/;
+  const hasWord = /[一-鿿a-zA-Z0-9]/.test(text);
+  if (epoch !== _sttEpoch) return;
+  if (text.length === 1 && MOMENT_WORDS.test(text)) {
+    momentFromSpeech(text, uttStart, uttEnd);
+    return;
+  }
+  if (text.length > 1 && hasWord && !HALLUC.test(text)) {
+    window.characast.sendStreamerSpeech(text);
+    appendLog({ level: 'info', msg: `STT 🎙️ 辨識:「${text}」→ 已上雲` });
+    momentFromSpeech(text, uttStart, uttEnd);   // 講到反應詞 / 剛剛很大聲 → 送畫面給 AI 看
+
+    setSttHint(`✓ 聽到了:「${text.slice(0, 24)}${text.length > 24 ? '…' : ''}」`);
+  } else if (raw) {
+    appendLog({ level: 'info', msg: `STT:略過非語音/雜訊「${raw.slice(0, 16)}」` });
+  }
 }
 
 function stopStt() {
   _sttTier = null;
+  _sttEpoch++;
+  _sttStarting = false;
+  _sttTranscriber = null;
+  speechQueue.clear();
+  stopMoments();
   try { _sttProc?.disconnect(); } catch {}
   try { _sttSilent?.disconnect(); } catch {}
   try { _sttStream?.getTracks().forEach((t) => t.stop()); } catch {}
   try { _sttCtx?.close(); } catch {}
   _sttProc = _sttSilent = _sttStream = _sttCtx = null;
-  _sttChunks = []; _sttBusy = false;
+  _sttChunks = [];
   _sttSpeaking = false; _sttSilentMs = 0; _sttPre = [];
 }
 
@@ -1238,6 +1265,7 @@ const MOMENT_COOLDOWN_MS = 40_000; // 兩次觸發至少隔多久(雲端另有 3
 const MOMENT_WORDS = /靠|幹|哇|好耶|漂亮|死了|完了|救命|天啊|不會吧|怎麼可能|雙殺|三殺|四殺|五殺|超神|團滅|快跑|好險|差一點|可惡|笑死|翻盤|nice|gg/i;
 const MOMENT_LOUD_MIN = 0.12;      // 大聲觸發:音量至少這麼大,且
 const MOMENT_LOUD_MULT = 3.5;      // 超過平常講話音量的這個倍數(AGC 開著會壓大聲,所以門檻抓保守、看 log 再調)
+let _momEpoch = 0, _momSendTimer = null;
 let _momOn = false, _momTimer = null, _momFrames = [], _momShotBusy = false, _momLastSent = 0;
 let _momSpeechRms = 0.03;          // 平常講話音量(講話時慢慢學)
 let _momLoudAt = 0, _momLoudTimer = null;
@@ -1252,6 +1280,9 @@ function startMoments() {
 function stopMoments() {
   if (!_momOn) return;
   _momOn = false;
+  _momEpoch++;
+  clearTimeout(_momSendTimer);
+  _momSendTimer = null;
   if (_momTimer) { clearInterval(_momTimer); _momTimer = null; }
   if (_momLoudTimer) { clearTimeout(_momLoudTimer); _momLoudTimer = null; }
   _momFrames = []; _momLoudAt = 0;
@@ -1260,9 +1291,10 @@ function stopMoments() {
 async function momentShot() {
   if (_momShotBusy) return;
   _momShotBusy = true;
+  const epoch = _momEpoch;
   try {
     const shot = await window.characast.getObsScreenshot({ width: 768, quality: 55 });
-    if (!shot) return;
+    if (!shot || !_momOn || epoch !== _momEpoch) return;
     const now = Date.now();
     _momFrames.push({ at: now, img: shot });
     while (_momFrames.length && now - _momFrames[0].at > MOMENT_KEEP_MS) _momFrames.shift();
@@ -1274,7 +1306,9 @@ function triggerMoment(reason, speech, t0) {
   const now = Date.now();
   if (now - _momLastSent < MOMENT_COOLDOWN_MS) return;
   _momLastSent = now;
-  setTimeout(() => {
+  const epoch = _momEpoch;
+  _momSendTimer = setTimeout(() => {
+    if (!_momOn || !_allowPictures || epoch !== _momEpoch) return;
     const win = _momFrames.filter((f) => f.at >= t0 - MOMENT_BEFORE_MS && f.at <= t0 + MOMENT_AFTER_MS + 800);
     if (win.length < 2) {
       _momLastSent = 0;   // 沒送出去 → 不佔冷卻
@@ -1301,7 +1335,7 @@ function momentNoteLevel(rms, speaking) {
 // 一句話辨識完:有大聲標記 或 講到反應詞 → 觸發
 function momentFromSpeech(text, uttStart, uttEnd) {
   if (!_momOn) return;
-  const loud = _momLoudAt && _momLoudAt >= uttStart - 500;
+  const loud = _momLoudAt && _momLoudAt >= uttStart - 500 && _momLoudAt <= uttEnd + 250;
   const hit = MOMENT_WORDS.test(text);
   if (!loud && !hit) return;
   let t0 = Math.max(uttStart, uttEnd - 3000);   // 長句子 → 只對準句尾前 3 秒
@@ -1326,7 +1360,14 @@ async function syncPerception() {
 
   // 當前遊戲名(刀2)→ Vision 校準用;變了就更新校準 UI
   const g = cfg.game || '';
-  if (g !== _currentGame) { _currentGame = g; updateCalUI(); }
+  if (g !== _currentGame) {
+    _currentGame = g;
+    _visLastHash = null;
+    _visLastLabel = '';
+    resetHud();
+    stopMoments();
+    updateCalUI();
+  }
 
   // --- STT(耳朵):桌面開關 AND 後台 AI 感知 ---
   if (_sttLocalOn && cfg.sttEnabled) {
@@ -1354,15 +1395,11 @@ async function syncPerception() {
   }
 
   // --- 聲音觸發畫面判讀:桌面視覺開 AND 後台看得到畫面 AND 雲端旗標(momentsEnabled) ---
-  const momWant = Boolean(_visLocalOn && cfg.visionEnabled && cfg.momentsEnabled);
-  if (momWant && !_momOn) {
-    startMoments();
-    if (!(_sttLocalOn && cfg.sttEnabled)) {
-      appendLog({ level: 'warn', msg: '🎯 聲音觸發已開,但 AI 聽覺沒開 → 聽不到反應、不會觸發(後台開「聽得到主播」+ 這台 AI 聽覺)' });
-    }
-  } else if (!momWant && _momOn) {
-    stopMoments();
-  }
+  $('moments-row').style.display = visAvail && cfg.momentsEnabled ? '' : 'none';
+  $('moments-row').hidden = !visAvail || !cfg.momentsEnabled;
+  const momWant = perceptionCore.canSendMoments(cfg, { allowPictures: _allowPictures, vision: _visLocalOn, speech: _sttLocalOn });
+  if (momWant && _sttTier) startMoments();
+  else stopMoments();
 }
 
 // 啟用 AI 聽覺:開關單一入口(分頁勾選 + 快速開關都走這)
@@ -1399,13 +1436,14 @@ const VISION_GAME_LABEL = '玩遊戲中';  // 粗類型是這個 + 有校準檔 
 // 因環境變數太多會亂猜 → 門檻高一點,不夠像就乖乖回「玩遊戲中」,寧可少報不要報錯。
 const VIS_MATCH_MIN = 0.86;
 
+let _visEpoch = 0, _visLastSent = 0, _visHot = '';
 let _visTier = null, _visClassifier = null, _visStarting = false;
 let _visTimer = null, _visBusy = false, _visLastHash = null, _visLastLabel = '', _visCanvas = null;
-let _visLocalOn = true;
+let _visLocalOn = true, _allowPictures = false;
 // Layer 2(每款遊戲校準,少樣本 CLIP 原型,本地存)
 let _visEmbedder = null, _visEmbedderLoading = null, _visProfiles = {}, _currentGame = '';
 // 框選區偵測:每款遊戲一組 zones,兩種偵測法。
-//   rate(戰鬥框 / 戰況框):只盯那塊的變化頻率(短時間爆量 = 激戰),不看內容 → 對地圖免疫
+//   rate 只提供區域變化線索。傳說對決有計分板時停用，避免移動視角被當成戰鬥。
 //   ocr (人頭比數 / KDA框):讀那塊的數字 → 送「人頭 5:3」這種短文字(重活在桌面端)
 const KF_TICK_MS = 2500;        // rate 框掃描頻率
 const KF_DIFF = 6;              // 區域 aHash 漢明距離 > 此 = 有事件(那塊變了)
@@ -1420,33 +1458,85 @@ let _ocrTimer = null, _ocrBusy = false, _ocrWorker = null, _ocrLoading = null, _
 // 每個 rate zone 各自的變化事件環:{ [zoneId]: { last:hashStr, events:[ts…] } }
 let _zoneState = {};
 // 框選 UI 暫存:正在拖的框 + 剛拖好待命名的 rect
-let _kfDrag = null, _pendingRect = null;
+let _kfDrag = null, _pendingRect = null, _pickingScores = false, _pickedGame = '';
+let _scoreSeen = 0, _scoreSent = 0, _scoreValue = '', _hudRevision = 0;
+function resetHud() {
+  _hudRevision++;
+  if (_scoreValue) window.characast.sendScoreboard(null);
+  _scoreSeen = 0; _scoreSent = 0; _scoreValue = '';
+  _zoneState = {}; _ocrLastText = {}; _ocrHist = {};
+  _visLastHash = null; _visHot = '';
+  _pendingRect = null; _kfDrag = null;
+  $('kf-pick').style.display = 'none';
+  $('zone-form').style.display = 'none';
+  $('kf-img').removeAttribute('src');
+}
+function hasScores() { return _scoreSeen > 0 && Date.now() - _scoreSeen < 12000; }
+function publishScores(scores) {
+  const now = Date.now();
+  if (!scores) {
+    if (_scoreValue && !hasScores()) {
+      _scoreValue = ''; _scoreSeen = 0; _scoreSent = 0; _visLastHash = null;
+      window.characast.sendScoreboard(null);
+      $('score-live').textContent = '等待計分板';
+      void visTick();
+    }
+    return;
+  }
+  _scoreSeen = now;
+  const value = JSON.stringify(scores);
+  if (value === _scoreValue && now - _scoreSent < 30000) return;
+  _scoreValue = value; _scoreSent = now;
+  window.characast.sendScoreboard(scores);
+  $('score-live').textContent = '比分 ' + scores['人頭-我'] + ' 比 ' + scores['人頭-敵']
+    + '　K / D / A　' + [scores.K, scores.D, scores.A].map(n => n ?? '–').join(' / ');
+  if (_visLastLabel !== '對戰中' || now - _visLastSent >= 60000) {
+    _visLastLabel = '對戰中'; _visLastSent = now;
+    window.characast.sendStreamerVision('場景:對戰中');
+    setVisHint('對戰中，正在讀取計分板');
+  }
+}
 
 function setVisHint(msg) { const h = $('vision-hint'); if (h) h.textContent = msg; }
 
 async function startVision(tier) {
   if (_visStarting || _visTier) return;
   _visStarting = true;
+  const epoch = ++_visEpoch;
+  // 計分板不依賴場景分類模型。載入模型時就開始讀，沒連 OBS 時不下載辨識器。
+  resetHud();
+  _ocrTimer = setInterval(ocrTick, OCR_TICK_MS);
+  void ocrTick();
+  let classifier, device = 'GPU';
   try {
     setVisHint('載入畫面模型中…(首次會下載)');
     appendLog({ level: 'info', msg: `Vision:載入 CLIP(${tier})…` });
     const { pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.6/+esm');
     env.allowLocalModels = false;
     try {
-      _visClassifier = await pipeline('zero-shot-image-classification', 'Xenova/clip-vit-base-patch32', { device: 'webgpu', dtype: 'fp32' });
+      classifier = await pipeline('zero-shot-image-classification', 'Xenova/clip-vit-base-patch32', { device: 'webgpu', dtype: 'fp32' });
     } catch (e) {
+      if (epoch !== _visEpoch) return;
+      device = 'CPU';
       appendLog({ level: 'warn', msg: `Vision:WebGPU 不可用,改用 CPU(${e.message})` });
-      _visClassifier = await pipeline('zero-shot-image-classification', 'Xenova/clip-vit-base-patch32', { device: 'wasm' });
+      classifier = await pipeline('zero-shot-image-classification', 'Xenova/clip-vit-base-patch32', { device: 'wasm' });
     }
+    if (epoch !== _visEpoch) return;
+    _visClassifier = classifier;
     _visTier = tier; _visStarting = false; _visLastHash = null; _visLastLabel = '';
     _visTimer = setInterval(visTick, VISION_TICK_MS[tier] || VISION_TICK_MS.medium);
     _zoneState = {};
     _kfTimer = setInterval(rateTick, KF_TICK_MS);   // rate 框偵測(有框才會動)
-    _ocrLastText = {}; _ocrHist = {};
-    _ocrTimer = setInterval(ocrTick, OCR_TICK_MS);  // ocr 框讀數字(有框才會動)
-    setVisHint('✓ AI 看得到畫面了 — 畫面有變才判斷(本地 GPU)');
+    setVisHint('視覺模型就緒，使用本機 ' + device + '，正在確認 OBS 畫面。');
+    void visTick();
     appendLog({ level: 'info', msg: `Vision:已啟用(${tier})` });
   } catch (e) {
+    if (epoch !== _visEpoch) return;
+    if (gameZones().some(z => z.mode === 'ocr')) {
+      _visTier = tier; _visStarting = false;
+      setVisHint('場景模型未載入，仍會讀取計分板。');
+      return;
+    }
     _visStarting = false; stopVision();
     setVisHint('⚠ AI 視覺啟動失敗:' + (e.message || e));
     appendLog({ level: 'err', msg: `Vision:啟動失敗 ${e.message || e}` });
@@ -1471,13 +1561,19 @@ async function visHash(dataUrl) {
 function _hamming(a, b) { if (!a || !b || a.length !== b.length) return 999; let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; }
 
 async function visTick() {
-  if (_visBusy || !_visClassifier) return;
+  if (_visBusy || !_visClassifier || hasScores()) return;
   _visBusy = true;
+  const epoch = _visEpoch;
+  const game = effectiveGame();
   try {
     const shot = await window.characast.getObsScreenshot({ width: 640, quality: 50 });
+    if (epoch !== _visEpoch) return;
     if (!shot) { setVisHint('等 OBS 連線 / 有場景才看得到畫面'); return; }
     const h = await visHash(shot);
-    if (_visLastHash && _hamming(h, _visLastHash) <= VISION_DIFF) return;   // Layer 0:畫面沒變 → 跳過
+    if (epoch !== _visEpoch || game !== effectiveGame()) return;
+    const hot = perceptionCore.usesScoreboard(game, gameZones()) ? [] : hotZoneLabels();
+    const refresh = Date.now() - _visLastSent >= 60000;
+    if (!refresh && _visHot === hot.join('/') && _visLastHash && _hamming(h, _visLastHash) <= VISION_DIFF) return;   // Layer 0:畫面沒變 → 跳過
     _visLastHash = h;
     const out = await _visClassifier(shot, VISION_LABELS.map((l) => l.en));  // Layer 1:CLIP 零樣本(粗類型)
     const top = Array.isArray(out) ? out[0] : null;
@@ -1485,17 +1581,21 @@ async function visTick() {
     let zh = (VISION_LABELS.find((l) => l.en === top.label) || {}).zh || top.label;
     const g2 = effectiveGame();
     // 框選區偵測優先(最準、對地圖免疫):遊戲中 + 有 rate 框短時間爆量 → 激戰
-    const hot = hotZoneLabels();
     if (zh === VISION_GAME_LABEL && hot.length) {
       zh = hot[0] === '戰鬥' && hot.length === 1 ? VISION_COMBAT_LABEL : (hot.join('/') + '中');
     } else if (zh === VISION_GAME_LABEL && g2 && _visProfiles[g2]) {
       // Layer 2:校準原型細分(大事件畫面,如勝利/結算)
       try {
         const m = matchScene(await embedImage(shot), g2);
-        if (m) zh = m.label;
+        const label = perceptionCore.isArena(game) ? perceptionCore.arenaScene(m, hasScores()) : m?.label;
+        if (label) zh = label;
       } catch { /* 細分失敗就維持粗類型 */ }
     }
-    if (zh !== _visLastLabel) {                              // 場景真的變了才送(省)
+    if (epoch !== _visEpoch || game !== effectiveGame() || hasScores()) return;
+    _visHot = hot.join('/');
+    // 雲端的狀態兩分鐘後過期，穩定場景也每分鐘重新辨識並更新一次。
+    if (zh !== _visLastLabel || refresh) {
+      _visLastSent = Date.now();
       _visLastLabel = zh;
       window.characast.sendStreamerVision('場景:' + zh);
       appendLog({ level: 'info', msg: `Vision 🖼️ 場景:「${zh}」(${(top.score * 100) | 0}%)→ 已上雲` });
@@ -1507,20 +1607,28 @@ async function visTick() {
 }
 
 function stopVision() {
-  _visTier = null;
+  _visTier = null; _visStarting = false;
+  _visEpoch++; _visLastSent = 0; _visHot = '';
   if (_visTimer) { clearInterval(_visTimer); _visTimer = null; }
   if (_kfTimer) { clearInterval(_kfTimer); _kfTimer = null; }
   if (_ocrTimer) { clearInterval(_ocrTimer); _ocrTimer = null; }
   _visClassifier = null; _visBusy = false; _visLastHash = null; _visLastLabel = '';
-  _zoneState = {}; _ocrLastText = {}; _ocrHist = {};
+  resetHud();
+  $('score-live').textContent = '';
 }
 
 // 啟用 AI 視覺:開關單一入口(分頁勾選 + 快速開關都走這)
+$('moments-enabled').addEventListener('change', e => {
+  _allowPictures = e.target.checked;
+  if (!_allowPictures) stopMoments();
+  setVisLocalOn(_visLocalOn);
+});
+
 function setVisLocalOn(on) {
   _visLocalOn = on;
   if ($('vision-enabled')) $('vision-enabled').checked = on;
   paintQuick('qt-vision', on);
-  window.characast.setSettings({ vision: { enabled: on } });
+  window.characast.setSettings({ vision: { enabled: on, allowPictures: _allowPictures } });
   if (!on) stopMoments();   // 關視覺 → 立刻停暫存 + 清空畫面(不等下次同步)
   if (!on && (_visTier || _visStarting)) { stopVision(); setVisHint('已關閉 — 打開開關啟用 AI 視覺'); }
   else syncPerception();
@@ -1543,24 +1651,20 @@ async function getVisEmbedder() {
   return _visEmbedderLoading;
 }
 function _l2norm(v) { let s = 0; for (const x of v) s += x * x; s = Math.sqrt(s) || 1; return v.map((x) => x / s); }
-function _cosine(a, b) { if (!a || !b || a.length !== b.length) return -1; let d = 0; for (let i = 0; i < a.length; i++) d += a[i] * b[i]; return d; }
 async function embedImage(dataUrl) {
   const emb = await getVisEmbedder();
   const out = await emb(dataUrl);
   return _l2norm(Array.from(out.data || []));   // 存正規化向量 → cosine = 點積
 }
 function matchScene(vec, game) {
-  const prof = _visProfiles[game]; if (!prof) return null;
-  let best = null, bestSim = -1;
-  for (const [label, samples] of Object.entries(prof)) {
-    for (const s of samples) { const sim = _cosine(vec, s); if (sim > bestSim) { bestSim = sim; best = label; } }
-  }
-  return (best && bestSim >= VIS_MATCH_MIN) ? { label: best, sim: bestSim } : null;
+  return perceptionCore.matchScene(vec, _visProfiles[game], VIS_MATCH_MIN);
 }
 
 function setCalHint(msg) { const h = $('cal-hint'); if (h) h.textContent = msg; }
 // 有效遊戲名:直播中用偵測到的,否則用手動輸入的(離線校準用)
-function effectiveGame() { return (_currentGame || ($('cal-game-input')?.value || '').trim()).trim(); }
+function effectiveGame() {
+  return perceptionCore.gameKey(_currentGame || $('cal-game-input')?.value, [...Object.keys(_visHud), ...Object.keys(_visProfiles)]);
+}
 // 場景全自訂:打名字 → 建空場景 → 用清單的「＋擷取」存大事件畫面(多角度更準)。
 // 不放死預設;行為級(團戰/走位)few-shot 抓不準,那種改用「框選區」。
 function calAddScene() {
@@ -1579,11 +1683,14 @@ function calAddScene() {
 function updateCalUI() {
   // 直播中偵測到遊戲 → 自動帶入輸入框(使用者還沒手動打才帶,免得蓋掉他打的)
   const inp = $('cal-game-input');
-  if (inp && _currentGame && !inp.value.trim()) inp.value = _currentGame;
+  if (inp) {
+    if (_currentGame) inp.value = _currentGame;
+    inp.readOnly = Boolean(_currentGame);
+  }
   const hint = $('cal-game-hint');
   if (hint) hint.textContent = _currentGame
     ? `直播中偵測到:${_currentGame}(已帶入)`
-    : '離線中 — 自己填遊戲名即可;直播時要跟 Twitch 分類一致才會自動套用';
+    : '直播時自動套用遊戲分類，離線可在上方填寫或選擇遊戲。';
   renderCalList();
   renderZoneList();   // 框選區清單跟著遊戲換
 }
@@ -1631,7 +1738,7 @@ async function calCapture(label) {
 }
 $('cal-add')?.addEventListener('click', calAddScene);
 $('cal-new-name')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') calAddScene(); });
-$('cal-game-input')?.addEventListener('input', () => { renderCalList(); renderZoneList(); });   // 換遊戲名 → 校準列表 + 框選清單跟著換
+$('cal-game-input')?.addEventListener('input', () => { resetHud(); renderCalList(); renderZoneList(); });   // 換遊戲名 → 校準列表 + 框選清單跟著換
 
 // ===== ⚔️ 戰鬥偵測:盯 kill feed 區域的變化頻率（短時間爆量 = 團戰）=====
 async function regionHash(dataUrl, r) {
@@ -1654,16 +1761,19 @@ function gameZones() { return _visHud[effectiveGame()]?.zones || []; }
 
 // ---- rate 框:盯各框變化頻率 ----
 async function rateTick() {
-  if (_kfBusy) return;
+  if (_kfBusy || perceptionCore.usesScoreboard(effectiveGame(), gameZones())) return;
   const zones = gameZones().filter((z) => z.mode === 'rate');
   if (!zones.length) return;
   _kfBusy = true;
+  const epoch = _visEpoch;
+  const game = effectiveGame();
   try {
     const shot = await window.characast.getObsScreenshot({ width: 960, quality: 50 });
     if (!shot) return;
     const now = Date.now();
     for (const z of zones) {
       const h = await regionHash(shot, z.rect);
+      if (epoch !== _visEpoch || game !== effectiveGame()) return;
       if (!h) continue;
       const st = _zoneState[z.id] || (_zoneState[z.id] = { last: null, events: [] });
       if (st.last && _hamming(h, st.last) > KF_DIFF) st.events.push(now);   // 那塊變了 = 一個事件
@@ -1717,8 +1827,7 @@ function otsuThreshold(hist, total) {
   }
   return thr;
 }
-async function cropForOcr(dataUrl, r) {
-  const img = await _loadImage(dataUrl);
+async function cropForOcr(img, r) {
   const sx = r.x * img.width, sy = r.y * img.height, sw = r.w * img.width, sh = r.h * img.height;
   if (sw < 6 || sh < 6) return null;
   const scale = Math.min(6, Math.max(2, 80 / sh));   // 小字放大到 ~80px 高(至少 2x)
@@ -1751,32 +1860,49 @@ function parseOcr(raw) {
   return groups.slice(0, 3).join('/');
 }
 async function ocrTick() {
+  if (_scoreValue && !hasScores()) publishScores(null);
   if (_ocrBusy) return;
   const zones = gameZones().filter((z) => z.mode === 'ocr');
   if (!zones.length) return;
   _ocrBusy = true;
+  const epoch = _visEpoch;
+  const game = effectiveGame();
+  const revision = _hudRevision;
+  const grouped = perceptionCore.usesScoreboard(game, zones);
+  const values = {};
   try {
+    const shot = await window.characast.getObsScreenshot({ width: 1920, quality: 80 });
+    if (!shot || revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
     const worker = await ensureOcr();
-    const shot = await window.characast.getObsScreenshot({ width: 1920, quality: 80 });  // 小字要高解析度
-    if (!shot) { appendLog({ level: 'warn', msg: 'Vision OCR:截不到畫面(OBS 沒連?)' }); return; }
+    if (epoch !== _visEpoch || game !== effectiveGame()) return;
+    const frame = await _loadImage(shot);
     for (const z of zones) {
-      const crop = await cropForOcr(shot, z.rect);
+      if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
+      const crop = await cropForOcr(frame, z.rect);
       if (!crop) { appendLog({ level: 'warn', msg: `Vision 🔢 ${z.label}:框太小,放大一點` }); continue; }
       let raw = '';
       try { const res = await worker.recognize(crop); raw = (res?.data?.text || '').replace(/\s+/g, ' ').trim(); }
       catch (e) { appendLog({ level: 'warn', msg: `Vision 🔢 ${z.label}:辨識失敗 ${e.message || e}` }); continue; }
-      const val = parseOcr(raw);
+      if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
+      const field = grouped && perceptionCore.scoreLabels.includes(z.label);
+      const val = field ? (/^\d{1,2}$/.test(raw) ? raw : null) : parseOcr(raw);
       // 多數決:看最近 OCR_VOTE_WINDOW 次,出現最多的非空值;達票才送(不信 tesseract 信心)
       const hist = _ocrHist[z.id] || (_ocrHist[z.id] = []);
       hist.push(val || null); if (hist.length > OCR_VOTE_WINDOW) hist.shift();
       const counts = {}; let best = null, bestN = 0;
       for (const v of hist) { if (!v) continue; counts[v] = (counts[v] || 0) + 1; if (counts[v] > bestN) { bestN = counts[v]; best = v; } }
       if (!best || bestN < OCR_VOTE_MIN) continue;     // 票數不夠 → 不送(零星誤判湊不到票,自然被擋)
-      if (_ocrLastText[z.id] === best) continue;       // 跟上次一樣 → 不重送
-      _ocrLastText[z.id] = best;
+      if (field) {
+        if (best === val) values[z.label] = best;
+        continue;
+      }
+      const last = _ocrLastText[z.id];
+      if (last?.value === best && Date.now() - last.at < 60000) continue;
+      _ocrLastText[z.id] = { value: best, at: Date.now() };
       window.characast.sendStreamerVision(z.label + ':' + best);
       appendLog({ level: 'info', msg: `Vision 🔢 ${z.label}:「${best}」→ 已上雲 ✓` });
     }
+    if (grouped) publishScores(perceptionCore.readScoreboard(values));
   } catch (e) {
     appendLog({ level: 'warn', msg: `Vision OCR:略過(${e.message || e})` });
   } finally { _ocrBusy = false; }
@@ -1788,6 +1914,16 @@ function renderZoneList() {
   const box = $('zone-list'); if (!box) return;
   box.innerHTML = '';
   const zones = gameZones();
+  const game = effectiveGame();
+  const ready = perceptionCore.usesScoreboard(game, zones);
+  $('score-panel').hidden = Boolean(game && !perceptionCore.isArena(game));
+  $('score-align').textContent = ready ? '重新對齊' : '框選整排比分';
+  $('score-info').textContent = ready
+    ? '已套用雙方比分與 KDA。切換地圖不用重設，計分板移位時再重新對齊。'
+    : '從我方比分框到助攻數字，一次設定五欄，不用收集地圖截圖。';
+  $('zone-count').textContent = '已設定的區域（' + zones.length + '）';
+  $('kf-hint').textContent = '';
+  $('score-live').textContent = ready && _visTier ? '等待計分板' : '';
   for (const z of zones) {
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px';
@@ -1801,7 +1937,7 @@ function renderZoneList() {
       const g = effectiveGame(); if (!g || !_visHud[g]) return;
       _visHud[g].zones = (_visHud[g].zones || []).filter((x) => x.id !== z.id);
       if (!_visHud[g].zones.length) delete _visHud[g];
-      delete _zoneState[z.id]; delete _ocrLastText[z.id];
+      resetHud();
       await window.characast.setSettings({ visionHud: _visHud });
       renderZoneList();
     });
@@ -1809,19 +1945,31 @@ function renderZoneList() {
     box.appendChild(row);
   }
 }
-$('kf-pick-btn')?.addEventListener('click', async () => {
+$('score-align').addEventListener('click', () => beginPick(true));
+$('kf-pick-btn').addEventListener('click', () => beginPick(false));
+async function beginPick(scores) {
+  if (scores && !effectiveGame()) {
+    $('cal-game-input').value = 'Arena of Valor';
+    updateCalUI();
+  }
   const game = effectiveGame();
   if (!game) { setKfHint('先在上面填遊戲名'); return; }
   setKfHint('擷取畫面中…');
-  const shot = await window.characast.getObsScreenshot({ width: 960, quality: 60 });
+  const shot = await window.characast.getObsScreenshot({ width: scores ? 1920 : 960, quality: 75 });
+  if (game !== effectiveGame()) return;
+  _pickedGame = game;
+  _pickingScores = scores;
+  for (const id of ['zone-name', 'zone-mode', 'zone-save']) $(id).hidden = scores;
+  $('score-save').hidden = !scores;
   if (!shot) { setKfHint('截不到畫面 — 確認 OBS 已連線'); return; }
   const img = $('kf-img'); if (img) img.src = shot;
   const pick = $('kf-pick'); if (pick) pick.style.display = 'block';
   const kbox = $('kf-box'); if (kbox) kbox.style.display = 'none';
   const form = $('zone-form'); if (form) form.style.display = 'none';
   _pendingRect = null;
-  setKfHint('在畫面上拖一個框,框住要盯的區塊');
-});
+  setKfHint(scores ? '框住雙方比分及 K、D、A 整排數字，拖曳後可以重畫。' : '拖曳框選要辨識的區域。');
+  pick.scrollIntoView({ block: 'nearest' });
+}
 $('kf-pick')?.addEventListener('mousedown', (e) => {
   const r = $('kf-pick').getBoundingClientRect();
   _kfDrag = { x0: e.clientX - r.left, y0: e.clientY - r.top, r };
@@ -1846,9 +1994,23 @@ window.addEventListener('mouseup', (e) => {
   if (w < 8 || h < 8) { setKfHint('框太小了,重拖一次'); return; }
   _pendingRect = { x: left / r.width, y: top / r.height, w: w / r.width, h: h / r.height };
   const form = $('zone-form'); if (form) form.style.display = 'flex';
-  setKfHint('幫這個框取名 + 選偵測法 → 存框');
+  setKfHint(_pickingScores ? '確認從我方比分到助攻都在框內。' : '命名後選擇偵測方式並存框。');
+});
+$('score-save').addEventListener('click', async () => {
+  const game = effectiveGame();
+  if (!_pendingRect || !_pickingScores || game !== _pickedGame || !perceptionCore.isArena(game)) return;
+  const zones = perceptionCore.fitScoreboard(gameZones(), _pendingRect);
+  if (!zones) { setKfHint('請框入整排比分，並確認沒有超過 12 個區域。'); return; }
+  const hud = { ..._visHud, [game]: { zones } };
+  await window.characast.setSettings({ visionHud: hud });
+  _visHud = hud;
+  resetHud();
+  renderZoneList();
+  setKfHint('已對齊五個欄位，原有的其他區域會保留。');
+  if (_visTier) void ocrTick();
 });
 $('zone-save')?.addEventListener('click', async () => {
+  if (_pickingScores || _pickedGame !== effectiveGame()) return;
   if (!_pendingRect) { setKfHint('先在畫面上拖一個框'); return; }
   const game = effectiveGame();
   if (!game) { setKfHint('先填遊戲名'); return; }
@@ -1860,7 +2022,7 @@ $('zone-save')?.addEventListener('click', async () => {
   const id = 'z' + Date.now().toString(36);
   _visHud[game].zones.push({ id, label, mode, rect: _pendingRect });
   await window.characast.setSettings({ visionHud: _visHud });
-  _pendingRect = null;
+  resetHud();
   if ($('zone-name')) $('zone-name').value = '';
   const form = $('zone-form'); if (form) form.style.display = 'none';
   const pick = $('kf-pick'); if (pick) pick.style.display = 'none';

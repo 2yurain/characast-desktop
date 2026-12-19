@@ -90,7 +90,7 @@ class CloudClient extends EventEmitter {
       const cleanup = () => { clearTimeout(timer); this.off('message', onMsg); };
       const timer = setTimeout(() => { cleanup(); reject(new Error('雲端回感知設定逾時')); }, timeoutMs);
       this.on('message', onMsg);
-      this.send({ type: 'perception.config.request' });
+      this.send({ type: 'perception.config.request', momentConsentSupported: true });
     });
   }
 
@@ -124,7 +124,7 @@ class CloudClient extends EventEmitter {
       this.connectedAt = new Date();
       this.reconnectAttempt = 0;
       this.emit('log', { level: 'info', msg: 'cloud:連線開啟,送 hello' });
-      this.send({ type: 'hello', desktopToken: this.token });
+      this.send({ type: 'hello', desktopToken: this.token, replayAck: true });
       this._startPing();
       this.emit('status', this.getStatus());
     });

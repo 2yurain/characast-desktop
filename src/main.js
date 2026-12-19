@@ -196,7 +196,7 @@ ipcMain.handle('settings:set', (_e, patch) => {
       // vision:本地看畫面的「桌面端開關」(跟後台 AI 感知是 AND 關係)
       if (k === 'vision') {
         const src = (v && typeof v === 'object') ? v : {};
-        settings.set('vision', { enabled: Boolean(src.enabled) });
+        settings.set('vision', { enabled: Boolean(src.enabled), allowPictures: src.allowPictures === true });
         continue;
       }
       // visionProfiles:Vision Layer 2 每款遊戲的校準向量(本地存)
@@ -385,10 +385,16 @@ ipcMain.on('streamer:vision', (_e, text) => {
   cloud.send({ type: 'streamer.vision', text: t.slice(0, 200) });
 });
 
+ipcMain.on('streamer:scoreboard', (_e, scores) => {
+  if (!cloud.isConnected() || (scores && settings.get('vision')?.enabled === false)) return;
+  cloud.send({ type: 'streamer.scoreboard', scores });
+});
+
 // 聲音觸發畫面判讀:renderer 在主播有反應時送來 { reason, speech, frames:[{t, img}] } → 轉給 cloud。
 // 這裡再擋一次:最多 4 張、只收 JPEG data URL、單張 ≤ 600KB(雲端也會再驗)
 ipcMain.on('streamer:moment', (_e, payload) => {
-  if (!payload || !cloud.isConnected()) return;
+  const vision = settings.get('vision');
+  if (!payload || !cloud.isConnected() || !vision?.enabled || !vision.allowPictures || settings.get('stt')?.enabled === false) return;
   const frames = (Array.isArray(payload.frames) ? payload.frames : [])
     .filter((f) => typeof f?.img === 'string' && f.img.startsWith('data:image/jpeg;base64,') && f.img.length <= 600_000)
     .slice(0, 4)
