@@ -1428,6 +1428,7 @@ const VISION_LABELS = [
   { en: 'a computer desktop, web browser or a video player', zh: '桌面/看影片' },
   { en: 'a game loading or matchmaking waiting screen', zh: '載入/等待' },
 ];
+const ARENA_CROP_TTL_MS = 15000;
 const VISION_TICK_MS = { low: 30_000, medium: 12_000, high: 6_000 };  // 多久檢查一次畫面
 const VISION_DIFF = 8;          // average-hash 漢明距離 > 此值 = 畫面變了(才跑 CLIP)
 const VISION_MIN_SCORE = 0.30;  // CLIP 信心低於此 → 不送(粗類型通常 60%+,門檻拉高擋亂猜)
@@ -1459,9 +1460,17 @@ let _ocrTimer = null, _ocrBusy = false, _ocrWorker = null, _ocrLoading = null, _
 let _zoneState = {};
 // 框選 UI 暫存:正在拖的框 + 剛拖好待命名的 rect
 let _kfDrag = null, _pendingRect = null, _pickingScores = false, _pickedGame = '';
+let _arenaRegion = null, _arenaTracker = arenaVision.createTracker(), _arenaCanvas = null;
+function autoArena(game) {
+  return perceptionCore.isArena(game) && !(_visHud[game]?.manualScores
+    && perceptionCore.usesScoreboard(game, gameZones()));
+}
 let _scoreSeen = 0, _scoreSent = 0, _scoreValue = '', _hudRevision = 0;
 function resetHud() {
   _hudRevision++;
+  _arenaRegion = null;
+  _arenaCanvas = null;
+  _arenaTracker = arenaVision.createTracker();
   if (_scoreValue) window.characast.sendScoreboard(null);
   _scoreSeen = 0; _scoreSent = 0; _scoreValue = '';
   _zoneState = {}; _ocrLastText = {}; _ocrHist = {};
@@ -1472,14 +1481,14 @@ function resetHud() {
   $('kf-img').removeAttribute('src');
 }
 function hasScores() { return _scoreSeen > 0 && Date.now() - _scoreSeen < 12000; }
-function publishScores(scores) {
+function publishScores(scores, clearImmediately = false) {
   const now = Date.now();
   if (!scores) {
-    if (_scoreValue && !hasScores()) {
+    if (_scoreValue && (clearImmediately || !hasScores())) {
       _scoreValue = ''; _scoreSeen = 0; _scoreSent = 0; _visLastHash = null;
       window.characast.sendScoreboard(null);
       $('score-live').textContent = '等待計分板';
-      void visTick();
+      if (!clearImmediately) void visTick();
     }
     return;
   }
@@ -1532,7 +1541,7 @@ async function startVision(tier) {
     appendLog({ level: 'info', msg: `Vision:已啟用(${tier})` });
   } catch (e) {
     if (epoch !== _visEpoch) return;
-    if (gameZones().some(z => z.mode === 'ocr')) {
+    if (autoArena(effectiveGame()) || gameZones().some(z => z.mode === 'ocr')) {
       _visTier = tier; _visStarting = false;
       setVisHint('場景模型未載入，仍會讀取計分板。');
       return;
@@ -1560,18 +1569,37 @@ async function visHash(dataUrl) {
 }
 function _hamming(a, b) { if (!a || !b || a.length !== b.length) return 999; let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; }
 
+// OBS 會依請求縮放整個場景。使用比例座標裁切，避免把外框和聊天室送入分類器。
+async function cropArenaScene(shot, region) {
+  if (!region || Date.now() - region.at > ARENA_CROP_TTL_MS) return shot;
+  const img = await _loadImage(shot);
+  const { x, y, w, h } = region.rect;
+  const c = document.createElement('canvas');
+  c.width = 640;
+  c.height = Math.round(640 * h * img.height / (w * img.width));
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, x * img.width, y * img.height, w * img.width, h * img.height, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', .7);
+}
+
 async function visTick() {
   if (_visBusy || !_visClassifier || hasScores()) return;
   _visBusy = true;
   const epoch = _visEpoch;
   const game = effectiveGame();
   try {
-    const shot = await window.characast.getObsScreenshot({ width: 640, quality: 50 });
+    const revision = _hudRevision;
+    const region = autoArena(game) && _arenaRegion;
+    const crop = region && Date.now() - region.at <= ARENA_CROP_TTL_MS;
+    const source = await window.characast.getObsScreenshot(crop ? { width: 960, quality: 70 } : { width: 640, quality: 50 });
+    const shot = source && crop ? await cropArenaScene(source, region) : source;
+    if (revision !== _hudRevision || hasScores()) return;
     if (epoch !== _visEpoch) return;
     if (!shot) { setVisHint('等 OBS 連線 / 有場景才看得到畫面'); return; }
     const h = await visHash(shot);
     if (epoch !== _visEpoch || game !== effectiveGame()) return;
-    const hot = perceptionCore.usesScoreboard(game, gameZones()) ? [] : hotZoneLabels();
+    const hot = perceptionCore.isArena(game) ? [] : hotZoneLabels();
     const refresh = Date.now() - _visLastSent >= 60000;
     if (!refresh && _visHot === hot.join('/') && _visLastHash && _hamming(h, _visLastHash) <= VISION_DIFF) return;   // Layer 0:畫面沒變 → 跳過
     _visLastHash = h;
@@ -1586,12 +1614,14 @@ async function visTick() {
     } else if (zh === VISION_GAME_LABEL && g2 && _visProfiles[g2]) {
       // Layer 2:校準原型細分(大事件畫面,如勝利/結算)
       try {
-        const m = matchScene(await embedImage(shot), g2);
+        // 自訂場景範例以完整 OBS 畫面建立，維持原有的取景範圍。
+        const m = matchScene(await embedImage(source), g2);
         const label = perceptionCore.isArena(game) ? perceptionCore.arenaScene(m, hasScores()) : m?.label;
         if (label) zh = label;
       } catch { /* 細分失敗就維持粗類型 */ }
     }
-    if (epoch !== _visEpoch || game !== effectiveGame() || hasScores()) return;
+    if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame() || hasScores()) return;
+    if (autoArena(game) && _arenaRegion && Date.now() - _arenaRegion.at < OCR_TICK_MS) zh = '對戰中';
     _visHot = hot.join('/');
     // 雲端的狀態兩分鐘後過期，穩定場景也每分鐘重新辨識並更新一次。
     if (zh !== _visLastLabel || refresh) {
@@ -1761,7 +1791,7 @@ function gameZones() { return _visHud[effectiveGame()]?.zones || []; }
 
 // ---- rate 框:盯各框變化頻率 ----
 async function rateTick() {
-  if (_kfBusy || perceptionCore.usesScoreboard(effectiveGame(), gameZones())) return;
+  if (_kfBusy || perceptionCore.isArena(effectiveGame())) return;
   const zones = gameZones().filter((z) => z.mode === 'rate');
   if (!zones.length) return;
   _kfBusy = true;
@@ -1859,23 +1889,57 @@ function parseOcr(raw) {
   if (groups.length === 2) return groups.join(':');
   return groups.slice(0, 3).join('/');
 }
+function clearArenaReading() {
+  _arenaTracker(null, Date.now());
+  publishScores(null, true);
+  $('score-live').textContent = '等待 OBS 畫面';
+}
+
+function scanArena(frame) {
+  const c = _arenaCanvas || (_arenaCanvas = document.createElement('canvas'));
+  if (c.width !== frame.width || c.height !== frame.height) {
+    c.width = frame.width;
+    c.height = frame.height;
+  }
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(frame, 0, 0);
+  const result = arenaVision.inspect(ctx.getImageData(0, 0, c.width, c.height));
+  if (result) _arenaRegion = { rect: result.rect, at: Date.now() };
+  const board = result && perceptionCore.readScoreboard(result.values);
+  publishScores(_arenaTracker(board, Date.now()), true);
+  if (!_scoreValue) {
+    $('score-live').textContent = result ? '已定位遊戲區，等待確認比分' : '等待計分板';
+  }
+}
+
 async function ocrTick() {
   if (_scoreValue && !hasScores()) publishScores(null);
   if (_ocrBusy) return;
-  const zones = gameZones().filter((z) => z.mode === 'ocr');
-  if (!zones.length) return;
+  const game = effectiveGame();
+  const automatic = autoArena(game);
+  const zones = gameZones().filter(z => z.mode === 'ocr'
+    && !(automatic && perceptionCore.scoreLabels.includes(z.label)));
+  if (!automatic && !zones.length) return;
   _ocrBusy = true;
   const epoch = _visEpoch;
-  const game = effectiveGame();
   const revision = _hudRevision;
   const grouped = perceptionCore.usesScoreboard(game, zones);
   const values = {};
+  let scanning = automatic;
   try {
-    const shot = await window.characast.getObsScreenshot({ width: 1920, quality: 80 });
-    if (!shot || revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
-    const worker = await ensureOcr();
-    if (epoch !== _visEpoch || game !== effectiveGame()) return;
+    const shot = await window.characast.getObsScreenshot({ width: 1920, quality: automatic ? 92 : 80 });
+    if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
+    if (!shot) {
+      if (automatic) clearArenaReading();
+      return;
+    }
     const frame = await _loadImage(shot);
+    if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
+    if (automatic) scanArena(frame);
+    scanning = false;
+    // 傳說對決無額外自訂欄位時，完全不需要下載通用 OCR。
+    if (!zones.length) return;
+    const worker = await ensureOcr();
     for (const z of zones) {
       if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
       const crop = await cropForOcr(frame, z.rect);
@@ -1904,6 +1968,7 @@ async function ocrTick() {
     }
     if (grouped) publishScores(perceptionCore.readScoreboard(values));
   } catch (e) {
+    if (scanning && revision === _hudRevision && epoch === _visEpoch && game === effectiveGame()) clearArenaReading();
     appendLog({ level: 'warn', msg: `Vision OCR:略過(${e.message || e})` });
   } finally { _ocrBusy = false; }
 }
@@ -1917,13 +1982,15 @@ function renderZoneList() {
   const game = effectiveGame();
   const ready = perceptionCore.usesScoreboard(game, zones);
   $('score-panel').hidden = Boolean(game && !perceptionCore.isArena(game));
-  $('score-align').textContent = ready ? '重新對齊' : '框選整排比分';
-  $('score-info').textContent = ready
-    ? '已套用雙方比分與 KDA。切換地圖不用重設，計分板移位時再重新對齊。'
-    : '從我方比分框到助攻數字，一次設定五欄，不用收集地圖截圖。';
+  $('score-mode').hidden = !ready;
+  $('score-mode').value = ready && !autoArena(game) ? 'manual' : 'auto';
+  $('score-align').textContent = ready ? '重畫框位' : '手動框選';
+  $('score-info').textContent = !game ? '選擇傳說對決後，進入對戰就會自動定位。'
+    : autoArena(game) ? '自動辨識遊戲區、雙方比分與 KDA，無需擷取樣本。'
+      : '目前使用手動框位。切回自動定位會保留這組設定。';
   $('zone-count').textContent = '已設定的區域（' + zones.length + '）';
   $('kf-hint').textContent = '';
-  $('score-live').textContent = ready && _visTier ? '等待計分板' : '';
+  if (!_scoreValue) $('score-live').textContent = perceptionCore.isArena(game) && _visTier ? '等待計分板' : '';
   for (const z of zones) {
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px';
@@ -1945,6 +2012,15 @@ function renderZoneList() {
     box.appendChild(row);
   }
 }
+$('score-mode').addEventListener('change', async e => {
+  const game = effectiveGame();
+  if (!perceptionCore.usesScoreboard(game, gameZones())) return;
+  _visHud[game].manualScores = e.target.value === 'manual';
+  resetHud();
+  renderZoneList();
+  await window.characast.setSettings({ visionHud: _visHud });
+  if (_visTier) void ocrTick();
+});
 $('score-align').addEventListener('click', () => beginPick(true));
 $('kf-pick-btn').addEventListener('click', () => beginPick(false));
 async function beginPick(scores) {
@@ -2001,7 +2077,7 @@ $('score-save').addEventListener('click', async () => {
   if (!_pendingRect || !_pickingScores || game !== _pickedGame || !perceptionCore.isArena(game)) return;
   const zones = perceptionCore.fitScoreboard(gameZones(), _pendingRect);
   if (!zones) { setKfHint('請框入整排比分，並確認沒有超過 12 個區域。'); return; }
-  const hud = { ..._visHud, [game]: { zones } };
+  const hud = { ..._visHud, [game]: { zones, manualScores: true } };
   await window.characast.setSettings({ visionHud: hud });
   _visHud = hud;
   resetHud();

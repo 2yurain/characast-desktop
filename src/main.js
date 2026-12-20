@@ -117,7 +117,7 @@ function sanitizeVisionHud(v) {
       const z = cleanZone({ id: 'kf', label: '戰鬥', mode: 'rate', rect: cfg.kf }, 0);
       if (z) zones = [z];
     }
-    if (zones.length) out[String(game).slice(0, 80)] = { zones };
+    if (zones.length) out[String(game).slice(0, 80)] = { zones, manualScores: cfg.manualScores === true };
   }
   return out;
 }

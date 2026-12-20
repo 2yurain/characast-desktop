@@ -318,7 +318,11 @@
           <div id="score-panel" style="background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0 12px">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <strong style="flex:1;min-width:135px">傳說對決計分板</strong>
-              <button type="button" class="ghost" id="score-align" style="margin:0">框選整排比分</button>
+              <select id="score-mode" aria-label="計分板辨識方式" style="width:auto;margin:0" hidden>
+                <option value="auto">自動定位</option>
+                <option value="manual">使用手動框位</option>
+              </select>
+              <button type="button" class="ghost" id="score-align" style="margin:0">手動框選</button>
             </div>
             <div id="score-info" class="hint" style="margin-top:6px"></div>
             <div id="score-live" aria-live="polite" style="font-size:13px;margin-top:5px"></div>
@@ -337,7 +341,7 @@
           <!-- 🎯 框選區:多個框,每框一種偵測法(變化率 / 讀數字)-->
           <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#2a2738)">
             <div style="font-weight:600;margin-bottom:4px"><img class="ui-icon" src="../../assets/habit-icons/x-target.webp" alt="">自訂偵測區</div>
-            <details class="note"><summary>說明</summary><p class="howto-note" style="margin:4px 0 8px">固定位置的數字適合用「讀數字」。區域變化也可能來自視角移動，傳說對決有完整計分板時會略過變化率偵測。</p></details>
+            <details class="note"><summary>說明</summary><p class="howto-note" style="margin:4px 0 8px">固定位置的數字適合用「讀數字」。區域變化也可能來自視角移動，傳說對決會略過變化率偵測。</p></details>
             <details class="note"><summary id="zone-count">已設定的區域</summary>
               <div id="zone-list" style="display:flex;flex-direction:column;gap:4px;margin-bottom:8px"></div>
             </details>
@@ -374,6 +378,7 @@
 </div>
 
 <script src="perceptionCore.js"></script>
+<script src="arenaVision.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
