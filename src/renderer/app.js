@@ -9,6 +9,62 @@ window.characast.getVersion?.().then((v) => {
   const el = $('app-version'); if (el && v) el.textContent = 'v' + v;
 }).catch(() => {});
 
+// 這裡只接收配對頻道已送出的台詞，登出或拔掉配對不留前一個帳號的紀錄。
+let replyRows = [], holdReplies = false, unreadReplies = 0;
+function drawReplies() {
+  const box = $('reply-history');
+  const scroll = box.closest('.tab-scroll');
+  const top = scroll.scrollTop, height = scroll.scrollHeight;
+  box.replaceChildren();
+  replyRows = replyRows.filter(row => Date.now() - row.at < 7200000);
+  const fresh = replyRows;
+  for (const r of fresh) {
+    const line = document.createElement('article');
+    const time = document.createElement('time');
+    time.textContent = new Date(r.at).toLocaleTimeString('zh-TW', { hour12: false });
+    const body = document.createElement('div');
+    const name = document.createElement('b');
+    name.textContent = r.name;
+    const text = document.createElement('p');
+    text.textContent = r.text;
+    body.append(name, r.replyTo ? '回覆 ' + r.replyTo : r.kind === 'combat' ? '戰況' : r.kind === 'clip' ? '剪輯' : '', text);
+    line.append(time, body);
+    box.append(line);
+  }
+  if (!fresh.length) box.textContent = '還沒有回覆';
+  $('reply-status').textContent = '同步中' + (fresh.length ? ' · 最近 ' + fresh.length + ' 則' : '');
+  if (top > 4 && box.offsetWidth) scroll.scrollTop = top + scroll.scrollHeight - height;
+}
+window.characast.onReplies?.(msg => {
+  if (msg.type === 'replies.snapshot') replyRows = msg.rows || [];
+  if (msg.type === 'replies.new' && msg.row) {
+    replyRows = [msg.row, ...replyRows.filter(r => r.id !== msg.row.id)].slice(0, 50);
+    if (holdReplies) unreadReplies++;
+  }
+  if (!holdReplies) drawReplies();
+  else $('reply-status').textContent = '已暫停 · ' + unreadReplies + ' 則新回覆';
+});
+setInterval(() => {
+  if (!holdReplies && replyRows.length && Date.now() - replyRows.at(-1).at >= 7200000) drawReplies();
+}, 60000);
+$('reply-pause').onclick = () => {
+  holdReplies = !holdReplies;
+  unreadReplies = 0;
+  $('reply-pause').textContent = holdReplies ? '繼續更新' : '暫停更新';
+  if (holdReplies) $('reply-status').textContent = '已暫停';
+  else {
+    $('reply-history').closest('.tab-scroll').scrollTop = 0;
+    drawReplies();
+    window.characast.requestReplies();
+  }
+};
+$('reply-pin').onclick = () => {
+  const pin = $('reply-pin').getAttribute('aria-pressed') !== 'true';
+  window.characast.pinReplies(pin);
+  $('reply-pin').setAttribute('aria-pressed', String(pin));
+  $('reply-pin').textContent = pin ? '取消置頂' : '視窗置頂';
+};
+
 // ============== View 切換 ==============
 async function applyView() {
   const status = await window.characast.getStatus();
@@ -109,6 +165,7 @@ document.addEventListener('click', (e) => {
 
 // Tab 切換
 function switchTab(name) {
+  if (name === 'replies') window.characast.requestReplies();
   document.querySelectorAll('.tab-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === name);
     if (b.dataset.tab === name) b.setAttribute('aria-current', 'page');
@@ -481,6 +538,7 @@ function playAudio({ audioBase64, mime }) {
 }
 
 window.characast.onTts((msg) => {
+  if (msg.combat && (!combatActive || !micReporter.quiet() || _sttSpeaking)) return;
   if (msg.type === 'tts.audio') {
     ttsLog('info', '收到 tts.audio(Azure mp3)');
     playAudio(msg);
@@ -1104,6 +1162,41 @@ let _sttChunks = [], _sttEpoch = 0, _sttStarting = false;
 const speechQueue = perceptionCore.createSpeechQueue(transcribeUtterance,
   () => appendLog({ level: 'warn', msg: 'STT 忙碌，已略過最舊的待辨識片段。可調低模型等級。' }),
   e => appendLog({ level: 'warn', msg: 'STT 辨識失敗 ' + e.message }));
+let combatActive = false, combatBusy = false;
+const micReporter = perceptionCore.createMicReporter(value => window.characast.sendActivity(value));
+function combatHint() {
+  const ready = combatActive && _sttLocalOn && _visLocalOn && _sttTier && _visTier;
+  $('combat-preview').disabled = combatBusy || !ready;
+  $('combat-hint').textContent = combatActive && !ready
+    ? '等待聽覺、視覺與麥克風就緒。'
+    : '每次間隔 90～120 秒，等你說完再接話。試跑只顯示在這裡。';
+}
+async function changeCombat(preview) {
+  if (combatBusy) return;
+  combatBusy = true;
+  $('combat-enabled').disabled = $('combat-preview').disabled = true;
+  const out = $('combat-result');
+  out.textContent = preview ? '正在試跑…' : '儲存中…';
+  try {
+    const r = await (preview ? window.characast.previewCombat() : window.characast.setCombat($('combat-enabled').checked));
+    if (!r || r.error) throw new Error(r?.error || '沒有收到回應');
+    if (preview) out.textContent = r.name + '「' + r.text + '」';
+    else {
+      combatActive = r.enabled === true;
+      if (!combatActive) micReporter.note(null);
+      out.textContent = combatActive ? '已開啟戰況評論' : '已關閉戰況評論';
+    }
+  } catch (e) { out.textContent = e.message; }
+  finally {
+    combatBusy = false;
+    $('combat-enabled').checked = combatActive;
+    $('combat-enabled').disabled = false;
+    combatHint();
+  }
+}
+$('combat-enabled').onchange = () => changeCombat(false);
+$('combat-preview').onclick = () => changeCombat(true);
+
 let _sttSpeaking = false, _sttSilentMs = 0, _sttPre = [];   // VAD 狀態
 let _sttLocalOn = true;   // 桌面端開關(跟後台 AI 感知 AND);預設開,沿用既有行為
 
@@ -1159,6 +1252,9 @@ async function startStt(tier) {
       const frameMs = (frame.length / sr) * 1000;
       let sq = 0; for (let i = 0; i < frame.length; i++) sq += frame[i] * frame[i];
       const rms = Math.sqrt(sq / frame.length);
+      const track = _sttStream?.getAudioTracks()[0];
+      const monitoring = combatActive && _visLocalOn && _visTier && _sttLocalOn && track?.readyState === 'live' && !track.muted && track.enabled;
+      micReporter.note(monitoring ? (_sttSpeaking || rms > VAD_ON_RMS) : null);
       momentNoteLevel(rms, _sttSpeaking);   // 聲音觸發畫面判讀:突然大聲偵測(沒開就 no-op)
 
       if (!_sttSpeaking) {
@@ -1184,6 +1280,7 @@ async function startStt(tier) {
 
     _sttTier = tier;
     _sttStarting = false;
+    combatHint();
     if (_allowPictures) syncPerception();
     setSttHint('聽覺已開，使用本機 ' + device + ' 辨識');
     appendLog({ level: 'info', msg: `STT:已啟用(${tier} / ${model},語音偵測模式)` });
@@ -1238,6 +1335,8 @@ async function transcribeUtterance({ chunks, uttStart, uttEnd, epoch, transcribe
 
 function stopStt() {
   _sttTier = null;
+  micReporter.note(null);
+  combatHint();
   _sttEpoch++;
   _sttStarting = false;
   _sttTranscriber = null;
@@ -1382,6 +1481,13 @@ async function syncPerception() {
   // --- Vision 是實驗功能:這個帳號不能用(雲端 visionAvailable=false)→ 開關整個藏起來,不讓人開了卻沒反應
   //     舊版雲端沒帶這欄 → undefined → 照舊顯示
   const visAvail = cfg.visionAvailable !== false;
+  $('combat-panel').hidden = !visAvail || !cfg.combatSupported;
+  if (!combatBusy) {
+    combatActive = Boolean(visAvail && cfg.combatSupported && cfg.combatComment);
+    $('combat-enabled').checked = combatActive;
+    if (!combatActive) micReporter.note(null);
+    combatHint();
+  }
   for (const id of ['vision-section', 'vision-calibration', 'qt-vision']) { const el = $(id); if (el) el.style.display = visAvail ? '' : 'none'; }
 
   // --- Vision(眼睛):桌面開關 AND 後台 AI 感知 ---
@@ -1533,6 +1639,7 @@ async function startVision(tier) {
     if (epoch !== _visEpoch) return;
     _visClassifier = classifier;
     _visTier = tier; _visStarting = false; _visLastHash = null; _visLastLabel = '';
+    combatHint();
     _visTimer = setInterval(visTick, VISION_TICK_MS[tier] || VISION_TICK_MS.medium);
     _zoneState = {};
     _kfTimer = setInterval(rateTick, KF_TICK_MS);   // rate 框偵測(有框才會動)
@@ -1543,6 +1650,7 @@ async function startVision(tier) {
     if (epoch !== _visEpoch) return;
     if (autoArena(effectiveGame()) || gameZones().some(z => z.mode === 'ocr')) {
       _visTier = tier; _visStarting = false;
+      combatHint();
       setVisHint('場景模型未載入，仍會讀取計分板。');
       return;
     }
@@ -1638,6 +1746,8 @@ async function visTick() {
 
 function stopVision() {
   _visTier = null; _visStarting = false;
+  micReporter.note(null);
+  combatHint();
   _visEpoch++; _visLastSent = 0; _visHot = '';
   if (_visTimer) { clearInterval(_visTimer); _visTimer = null; }
   if (_kfTimer) { clearInterval(_kfTimer); _kfTimer = null; }
@@ -2106,19 +2216,34 @@ $('zone-save')?.addEventListener('click', async () => {
   setKfHint(`✓ 已存「${label}」(${mode === 'ocr' ? '讀數字' : '變化率'})`);
 });
 
-// 雲端認證成功的瞬間同步一次;之後每 60s 再對一次(後台改設定能跟上)
+// 連線後同步一次，此後每 30 秒檢查後台設定。
 let _sttLastAuthed = false;
 window.characast.onStatus((s) => {
   const authed = Boolean(s?.cloud?.authed);
-  if (authed && !_sttLastAuthed) setTimeout(syncPerception, 1500);
+  if (authed && !_sttLastAuthed) {
+    window.characast.requestReplies();
+    setTimeout(syncPerception, 1500);
+  }
+  if (!authed) {
+    combatActive = false;
+    micReporter.note(null);
+    $('combat-panel').hidden = true;
+    $('combat-result').textContent = '';
+    replyRows = [];
+    holdReplies = false;
+    $('reply-pause').textContent = '暫停更新';
+    $('reply-history').textContent = '還沒有回覆';
+    $('reply-status').textContent = '等待連線';
+  }
   _sttLastAuthed = authed;
 });
-setInterval(syncPerception, 60_000);
+setInterval(syncPerception, 30000);
 
 // init
 (async () => {
   await applyView();
   const recent = await window.characast.getRecentLogs();
   for (const e of recent) appendLog(e);
+  window.characast.requestReplies();
   setTimeout(syncPerception, 4000);   // 開機若已配對,稍後主動對一次設定
 })();

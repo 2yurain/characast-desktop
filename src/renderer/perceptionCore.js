@@ -107,7 +107,20 @@ const perceptionCore = (() => {
     return match.label;
   }
 
-  return { createSpeechQueue, matchScene, canSendMoments, gameKey, isArena, fitScoreboard,
+  // 開口/停頓立刻通知，其餘每秒一次。沒有音訊回呼時不製造假的安靜訊號。
+  function createMicReporter(send) {
+    let current = null, at = 0, quietAt = 0;
+    function note(value, now = Date.now()) {
+      if (value === current && (value == null || now - at < 1000)) return;
+      if (value !== current || now - at >= 4000) quietAt = now;
+      current = value;
+      at = now;
+      send(value);
+    }
+    return { note, quiet: (now = Date.now()) => current === false && now - at < 4000 && now - quietAt >= 2500 };
+  }
+
+  return { createMicReporter, createSpeechQueue, matchScene, canSendMoments, gameKey, isArena, fitScoreboard,
     usesScoreboard, readScoreboard, scoreLabels, arenaScene };
 })();
 

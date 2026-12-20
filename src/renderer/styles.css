@@ -171,7 +171,23 @@ details.howto[open] > summary::after { content: ' ▾' }
 #sq-status[data-queue-open="false"]::before { background: var(--err) }
 
 /* === Tabs === */
+.reply-head { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px }
+.reply-head h2, .reply-head .ghost, .reply-head .hint { margin:0 }
+.reply-head .hint { margin-right:auto }
+.reply-head .ghost { width:auto; padding:7px 11px }
+#reply-pin[aria-pressed="true"] { color:var(--accent); border-color:var(--accent) }
+#reply-history { line-height:1.55; color:var(--text-dim); font-size:14px; overflow-wrap:anywhere }
+#reply-history article { padding:12px; display:grid; grid-template-columns:68px 1fr; gap:8px; border-bottom:1px solid var(--line) }
+#reply-history article:first-child { border-radius:9px; background:var(--panel-2); border-left:3px solid var(--accent) }
+#reply-history time { font-size:13px; font-variant-numeric:tabular-nums }
+#reply-history b { color:var(--accent); margin-right:10px }
+#reply-history p { font-size:16px; white-space:pre-wrap; color:var(--text); margin:4px 0 0 }
+#combat-panel { margin:10px 0; padding:10px 12px; border:1px solid var(--line); border-radius:8px }
+#combat-panel .ghost { padding:6px 12px; width:auto }
+#combat-result:not(:empty) { color:var(--accent); overflow-wrap:anywhere; line-height:1.6 }
+@media (max-width:735px) { .tabs-nav .tab-btn { padding:8px 7px; font-size:12px } .tabs-nav .tab-btn .ui-icon { width:18px; height:18px } }
 .tabs-nav {
+  flex-wrap:wrap;
   display: flex;
   gap: 4px;
   margin: 18px 0 0;

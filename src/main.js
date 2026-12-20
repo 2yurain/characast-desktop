@@ -244,6 +244,38 @@ ipcMain.handle('perception:get', async () => {
   try { return await cloud.requestPerceptionConfig(); }
   catch { return null; }
 });
+ipcMain.on('streamer:activity', (_e, speaking) => {
+  if ((typeof speaking === 'boolean' || speaking === null) && cloud.isConnected()) {
+    cloud.send({ type: 'streamer.activity', speaking });
+  }
+});
+
+ipcMain.handle('combat:settings', async (_e, action) => {
+  if (!cloud.isConnected() || (action !== 'preview' && typeof action !== 'boolean')) return { error: '請先連上 CharaCast' };
+  return new Promise(resolve => {
+    function finish(r) {
+      clearTimeout(timeout);
+      cloud.off('message', receive);
+      resolve(r);
+    }
+    const receive = msg => { if (msg.type === 'combat.result') finish(msg); };
+    const timeout = setTimeout(() => finish({ error: '連線逾時，請稍後再試' }), 25000);
+    cloud.on('message', receive);
+    cloud.send({ type: 'combat.settings', ...(action === 'preview' ? { preview: true } : { enabled: action }) });
+  });
+});
+
+ipcMain.on('replies:pin', (_e, pin) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setAlwaysOnTop(pin === true);
+});
+ipcMain.on('replies:request', () => {
+  if (cloud.isConnected()) cloud.send({ type: 'replies.request' });
+});
+cloud.on('message', msg => {
+  if (msg.type !== 'replies.snapshot' && msg.type !== 'replies.new') return;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('replies:update', msg);
+});
+
 // 本地 whisper 辨識出的主播語音 → 轉給 cloud(只送短文字當脈絡;沒連上就丟棄)
 ipcMain.on('streamer:speech', (_e, text) => {
   const t = String(text || '').trim();

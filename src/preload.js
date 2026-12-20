@@ -32,6 +32,12 @@ contextBridge.exposeInMainWorld('characast', {
   // AI 感知:跟雲端要 STT/Vision 設定(開關 + 效能等級)
   getPerceptionConfig: () => ipcRenderer.invoke('perception:get'),
   // 本地 whisper 辨識出的主播語音 → main → cloud(只送短文字當脈絡)
+  sendActivity: (speaking) => ipcRenderer.send('streamer:activity', speaking),
+  setCombat: (enabled) => ipcRenderer.invoke('combat:settings', enabled),
+  previewCombat: () => ipcRenderer.invoke('combat:settings', 'preview'),
+  pinReplies: (pin) => ipcRenderer.send('replies:pin', pin),
+  requestReplies: () => ipcRenderer.send('replies:request'),
+  onReplies: (cb) => ipcRenderer.on('replies:update', (_e, msg) => cb(msg)),
   sendStreamerSpeech: (text) => ipcRenderer.send('streamer:speech', text),
   // 歌唱音準:本場累計聚合 → main → cloud(成長報告 B 維度;低頻)
   sendPitchStats: (stats) => ipcRenderer.send('streamer:pitch', stats),

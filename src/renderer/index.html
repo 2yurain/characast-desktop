@@ -68,12 +68,22 @@
     <!-- Tabs:OBS / 進階 / 帳號 -->
     <div class="tabs-nav" role="group" aria-label="功能分頁">
       <button class="tab-btn active" aria-current="page" data-tab="sing"><img class="ui-icon" src="../../assets/habit-icons/study-podcast.webp" alt="">唱歌</button>
+      <button class="tab-btn" data-tab="replies"><img class="ui-icon" src="../../assets/habit-icons/study-recall.webp" alt="">即時回覆</button>
       <button class="tab-btn" data-tab="vts"><img class="ui-icon" src="../../assets/habit-icons/cast-host.webp" alt="">VTuber</button>
       <button class="tab-btn" data-tab="advanced"><img class="ui-icon" src="../../assets/habit-icons/cast-controls.webp" alt="">進階</button>
       <button class="tab-btn" data-tab="account"><img class="ui-icon" src="../../assets/habit-icons/cast-settings.webp" alt="">設定</button>
     </div>
 
     <div class="tab-scroll">
+    <div class="tab-pane howto" data-tab="replies">
+      <div class="reply-head">
+        <h2>即時回覆</h2>
+        <span id="reply-status" class="hint">等待連線</span>
+        <button id="reply-pause" class="ghost" type="button">暫停更新</button>
+        <button id="reply-pin" class="ghost" type="button" aria-pressed="false">視窗置頂</button>
+      </div>
+      <div id="reply-history" role="log" aria-label="最近的角色回覆">還沒有回覆</div>
+    </div>
     <!-- Tab: 唱歌(每天會用的:點唱 + 歌唱陪練 + 麥克風 + 共鳴)-->
     <div class="tab-pane cards active" data-tab="sing">
       <!-- 🎵 點唱歌單:觀眾點的歌(desktopToken 控制,同後台 /me/songqueue)-->
@@ -302,6 +312,12 @@
         <label class="check-row" id="moments-row" hidden>
           <input id="moments-enabled" type="checkbox"> <span>有語音反應時，允許傳送最多 4 張 OBS 畫面給雲端模型</span>
         </label>
+        <div id="combat-panel" hidden>
+          <label class="check-row"><input id="combat-enabled" type="checkbox"><span>戰況主動評論</span></label>
+          <div class="hint" id="combat-hint">每次間隔 90～120 秒，等你說完再接話。</div>
+          <button id="combat-preview" type="button" class="ghost">私下試跑首殺</button>
+          <div id="combat-result" role="status" class="hint"></div>
+        </div>
         <div class="hint" id="vision-hint" style="margin-top:6px">需連線 OBS 並在後台「AI 感知」開啟「看得到畫面」。</div>
 
       </div>
