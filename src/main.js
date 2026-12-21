@@ -50,6 +50,7 @@ function createWindow() {
     minWidth: 560,
     minHeight: 600,
     title: 'CharaCast Desktop',
+    icon: path.join(__dirname, '..', 'assets', process.platform === 'win32' ? 'characast.ico' : 'characast.png'),
     backgroundColor: '#0f0c14',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -566,6 +567,7 @@ function reconnectObs() {
 
 // ======= 啟動 =======
 app.whenReady().then(() => {
+  if (process.platform === 'win32') app.setAppUserModelId('app.characast.desktop');
   // 舊網域 onrender → characast.co(網域收斂;舊裝置存著 onrender 會被位址驗證鎖死)
   try {
     const n = settings.migrateCloudUrls();

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112" fill="none">
+  <title>CharaCast</title>
+  <!-- ComfyUI ccWave 草圖的向量版，耳罩、對話尾巴和雙眼在小尺寸也保留輪廓。 -->
+  <g stroke="#143832" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11 59C11 -6 101 -6 101 59" stroke-width="9"/>
+    <path fill="#74D7B1" d="M56 21C32 21 17 36 17 59c0 12 4 22 15 29l-4 15 22-9c26 2 45-11 45-35 0-23-15-38-39-38Z"/>
+    <path fill="#FF803C" d="M21 43C0 44 0 81 21 81c3 0 4-2 4-5V48c0-3-1-5-4-5Zm70 0c21 1 21 38 0 38-3 0-4-2-4-5V48c0-3 1-5 4-5Z"/>
+    <path fill="#FFF7DA" stroke="none" d="M29 57c0-11 11-18 27-18s27 7 27 18-9 18-15 16l-12-5-12 5c-6 2-15-5-15-16Z"/>
+    <path d="M43 54v6m26-6v6" stroke-width="8"/>
+    <path d="M49 69q7 9 14 0" stroke-width="5"/>
+    <path stroke="#FF8542" stroke-width="4" d="M37 66h3m32 0h3"/>
+  </g>
+</svg>

@@ -1,6 +1,6 @@
 {
   "name": "characast-desktop",
-  "version": "0.1.82",
+  "version": "0.1.83",
   "private": true,
   "description": "CharaCast Desktop Client — bridge between cloud bot and local OBS / TTS / VTube Studio",
   "main": "src/main.js",
@@ -48,12 +48,19 @@
       "package.json"
     ],
     "mac": {
+      "icon": "assets/characast.icns",
       "category": "public.app-category.utilities"
     },
     "win": {
+      "icon": "assets/characast.ico",
       "target": "nsis"
     },
+    "nsis": {
+      "installerIcon": "assets/characast.ico",
+      "uninstallerIcon": "assets/characast.ico"
+    },
     "linux": {
+      "icon": "assets/characast.png",
       "target": "AppImage"
     }
   }

@@ -29,7 +29,7 @@ body {
   background: var(--panel);
 }
 .brand { display: flex; align-items: center; gap: 9px; font-size: 21px; font-weight: 750; letter-spacing: -.4px }
-.brand::before { content: ''; width: 6px; height: 21px; background: var(--accent) }
+.brand img { flex: none; display: block }
 .brand span { color: var(--text-dim); font-size: 14px; font-weight: 500; letter-spacing: normal }
 .version { color: var(--text-mute); font: 12px Consolas, monospace }
 .topbar { flex: 0 0 auto }
