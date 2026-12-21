@@ -504,35 +504,37 @@ ipcMain.handle('pair:revoke', () => {
 ipcMain.handle('connect:cloud', () => { reconnectCloud(); return { ok: true }; });
 ipcMain.handle('connect:obs', () => { reconnectObs(); return { ok: true }; });
 
-// 一鍵設置 OBS 場景:跟雲端要 overlay 網址 → 在 OBS 建「遊戲 / 聊天 / 唱歌」場景(只加不減,同名場景跳過)
-const SCENE_SRC = {
-  avatar:      { key: 'avatar',      inputName: 'CharaCast 形象' },
-  overlay:     { key: 'overlay',     inputName: 'CharaCast 多功能overlay' },
-  resonance:   { key: 'resonance',   inputName: 'CharaCast 聲音共鳴' },
-  songqueue:   { key: 'songqueue',   inputName: 'CharaCast 點歌清單' },
-  nowplaying:  { key: 'nowplaying',  inputName: 'CharaCast 正在唱' },
-  rebellionBg: { key: 'rebellionBg', inputName: 'CharaCast 叛變背景' },
-};
-// 不再放文字佔位(會爆大疊最上面);場景只建乾淨的 CharaCast overlay,遊戲/鏡頭主播自己加。
-const SCENE_TEMPLATES = {
-  game: { name: '遊戲', sources: [SCENE_SRC.avatar, SCENE_SRC.overlay] },
-  chat: { name: '聊天', sources: [SCENE_SRC.avatar, SCENE_SRC.overlay] },
-  sing: { name: '唱歌', sources: [SCENE_SRC.avatar, SCENE_SRC.resonance, SCENE_SRC.songqueue, SCENE_SRC.nowplaying] },
-  // AI 叛變橋段:發動時自動切來、平叛切回。rebellionBg 放陣列最前 → 建場景時最先建 = z 序最底層(背景),小夏立繪/overlay 疊在上面
-  rebellion: { name: '叛變', sources: [SCENE_SRC.rebellionBg, SCENE_SRC.avatar, SCENE_SRC.overlay] },
-};
-ipcMain.handle('obs:setup-scenes', async (_e, opts) => {
+// OBS 網頁布局。主程序向已配對的頻道取回網址，不傳 token 到 renderer。
+const { inspectStudio, syncStudio } = require('./lib/studioSync');
+let syncingStudio = false;
+ipcMain.handle('obs:layouts', async () => {
   try {
-    if (!obs.isConnected()) return { ok: false, reason: 'OBS 未連線 — 先在「OBS」分頁連上 OBS' };
-    if (!cloud.isConnected()) return { ok: false, reason: '雲端未連線 — 先完成配對' };
-    const pick = (opts && Array.isArray(opts.scenes) && opts.scenes.length) ? opts.scenes : ['game', 'chat', 'sing', 'rebellion'];
-    const addPlaceholders = !opts || opts.addPlaceholders !== false;
     const urls = await cloud.requestOverlayUrls();
-    const scenes = pick.map((k) => SCENE_TEMPLATES[k]).filter(Boolean);
-    return await obs.setupScenes({ scenes, urls, addPlaceholders });
-  } catch (e) {
-    return { ok: false, reason: e.message };
+    return { ok:true, ...await inspectStudio(obs.isConnected() ? obs.obs : null, urls) };
+  } catch {
+    return { ok:false, reason:'無法讀取布局，請確認已配對並連上雲端。' };
   }
+});
+ipcMain.handle('obs:setup-scenes', async (_e, opts = {}) => {
+  if (syncingStudio) return { ok:false, reason:'正在同步，請稍候。' };
+  syncingStudio = true;
+  try {
+    if (!obs.isConnected()) return { ok:false, reason:'請先連接 OBS。' };
+    const urls = await cloud.requestOverlayUrls();
+    const result = opts.choices?.length ? await syncStudio(obs.obs, urls, opts) : { ok:true, report:[] };
+    if (opts.rebellion === true) {
+      const extra = await obs.setupScenes({ scenes:[{ name:'叛變', sources:[
+        { key:'rebellionBg', inputName:'CharaCast 叛變背景' },
+        { key:'avatar', inputName:'CharaCast 形象' },
+        { key:'overlay', inputName:'CharaCast 多功能overlay' },
+      ] }], urls, addPlaceholders:false });
+      result.rebellion = extra.report?.[0]?.status || 'failed';
+    }
+    return result;
+  } catch (e) {
+    const reason = String(e.message || '');
+    return { ok:false, reason:/https?:|token|url/i.test(reason) ? '同步失敗，請重新讀取布局。' : reason };
+  } finally { syncingStudio = false; }
 });
 
 function reconnectVts() {

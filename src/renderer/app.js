@@ -271,32 +271,57 @@ $('obs-save').addEventListener('click', async () => {
   window.characast.reconnectObs();
 });
 
-$('obs-setup-scenes')?.addEventListener('click', async () => {
+const studioKinds = ['sing','game','chat'];
+let studioBusy = false;
+async function loadStudioChoices() {
+  if (studioBusy) return;
+  studioBusy = true;
+  const out = $('scene-result');
+  $('obs-setup-scenes').disabled = $('layout-refresh').disabled = true;
+  out.textContent = '讀取中…';
+  try {
+    const data = await window.characast.getObsLayouts();
+    if (!data.ok) { out.textContent = data.reason; return; }
+    $('obs-targets').replaceChildren(...data.scenes.map(s => new Option(s, s)));
+    for (const kind of studioKinds) {
+      const select = $('layout-' + kind);
+      select.replaceChildren(...data.layouts.map(l => new Option(
+        (l.id.startsWith('preset-') ? '預設 · ' : '') + l.name, l.id)));
+      select.value = data.defaults[kind].id;
+      $('target-' + kind).value = data.defaults[kind].scene;
+    }
+    const skin = $('scene-skin');
+    skin.querySelector('[value="mixed"]')?.remove();
+    if (data.skin === 'mixed') skin.add(new Option('請選擇背景','mixed'));
+    skin.value = data.skin;
+    out.textContent = '';
+    $('obs-setup-scenes').disabled = false;
+  } catch { out.textContent = '讀取失敗，請重新連線。'; }
+  finally { studioBusy = false; $('layout-refresh').disabled = false; }
+}
+$('layout-refresh').addEventListener('click', loadStudioChoices);
+document.querySelector('.tab-btn[data-tab="account"]').addEventListener('click', loadStudioChoices);
+
+$('obs-setup-scenes').addEventListener('click', async () => {
   const btn = $('obs-setup-scenes');
   const out = $('scene-result');
-  const scenes = [];
-  if ($('scene-game').checked) scenes.push('game');
-  if ($('scene-chat').checked) scenes.push('chat');
-  if ($('scene-sing').checked) scenes.push('sing');
-  if ($('scene-rebellion')?.checked) scenes.push('rebellion');
-  if (!scenes.length) { out.textContent = '⚠ 至少勾一個場景'; return; }
-  btn.disabled = true; out.textContent = '建立中…';
+  const choices = studioKinds.filter(k => $('scene-' + k).checked).map(kind => ({
+    kind, scene:$('target-' + kind).value.trim(), id:$('layout-' + kind).value,
+  }));
+  const rebellion = $('scene-rebellion').checked;
+  if (!choices.length && !rebellion) { out.textContent = '請至少勾選一個場景。'; return; }
+  const skin = $('scene-skin').value;
+  if (skin === 'mixed' && choices.length) { out.textContent = '目前背景不同，請先選擇背景。'; return; }
+  studioBusy = btn.disabled = $('layout-refresh').disabled = true;
+  out.textContent = '正在同步 OBS…';
   try {
-    const res = await window.characast.setupObsScenes({ scenes });
-    if (!res || res.ok === false) {
-      out.textContent = '✗ ' + (res?.reason || '失敗');
-    } else {
-      const made = res.report.filter((r) => r.status === 'created').map((r) => r.scene);
-      const skipped = res.report.filter((r) => r.status === 'skipped_exists').map((r) => r.scene);
-      let m = made.length ? `✓ 已建:${made.join('、')}` : '';
-      if (skipped.length) m += `${m ? ' / ' : ''}已存在跳過:${skipped.join('、')}`;
-      out.textContent = m || '✓ 完成';
-    }
-  } catch (e) {
-    out.textContent = '✗ ' + (e.message || e);
-  } finally {
-    btn.disabled = false;
-  }
+    const res = await window.characast.setupObsScenes({ choices, skin, rebellion });
+    if (!res.ok) { out.textContent = res.reason; return; }
+    const notes = res.report.map(r => (r.status === 'created' ? '已建立 ' : '已同步 ') + r.scene);
+    if (rebellion) notes.push(({ created:'已建立叛變', skipped_exists:'保留原有叛變' })[res.rebellion] || '叛變建立失敗');
+    out.textContent = notes.join('、');
+  } catch { out.textContent = '同步失敗，請確認 OBS 連線。'; }
+  finally { studioBusy = btn.disabled = $('layout-refresh').disabled = false; }
 });
 
 $('cloud-save').addEventListener('click', async () => {

@@ -1,3 +1,14 @@
+#studio-sync .howto-title { display:flex; align-items:center; gap:8px }
+#layout-refresh { margin-left:auto; padding:5px 10px; font-size:12px }
+#studio-sync .layout-grid { display:grid; grid-template-columns:max-content minmax(0,1.2fr) minmax(0,1fr); align-items:center; gap:9px 12px; margin:12px 0 16px }
+.layout-grid > span { color:var(--text-mute); font-size:12px }
+#studio-sync label { display:flex; gap:6px; margin:0; align-items:center; white-space:nowrap; color:var(--text) }
+#studio-sync input[type=checkbox] { accent-color:var(--accent); margin:0 }
+#studio-sync select,#studio-sync input[type=text] { font:inherit; min-width:0; width:100%; padding:7px 8px; color:var(--text); background:var(--panel-2); border:1px solid var(--line); border-radius:8px; text-overflow:ellipsis; margin:0 }
+#studio-sync select:focus-visible { outline:2px solid var(--accent) }
+#studio-sync .layout-options { display:flex; gap:10px; flex-wrap:wrap; align-items:center; border-top:1px solid var(--line); padding-top:14px }
+#studio-sync .layout-options select { width:auto }
+#scene-result:not(:empty) { margin-top:10px; color:var(--accent-2) }
 :root {
   color-scheme: dark;
   --bg: #111823;

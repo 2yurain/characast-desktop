@@ -248,19 +248,36 @@
         <div class="form-actions"><button id="obs-save">儲存 + 重連</button></div>
       </div>
 
-      <!-- 🎬 一鍵設置場景:在 OBS 建好「遊戲 / 聊天 / 唱歌」場景 + CharaCast overlay -->
-      <div class="howto">
-        <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/cast-scene.webp" alt="">一鍵設置場景</div>
-        <details class="note"><summary>說明</summary><p class="howto-note" style="margin:4px 0 8px">幫你在 OBS 一次建好「遊戲 / 聊天 / 唱歌」三個場景,CharaCast overlay(形象 / 觀眾卡 / 共鳴 / 點歌)自動擺好<br>只會「新增」,同名場景會跳過、不動你現有設定<br>需 OBS 已連線 + 已配對</p></details>
-        <label class="check-row"><input id="scene-game" type="checkbox" checked> <span><img class="ui-icon" src="../../assets/habit-icons/fun-game.webp" alt="">遊戲</span></label>
-        <label class="check-row"><input id="scene-chat" type="checkbox" checked> <span><img class="ui-icon" src="../../assets/habit-icons/cast-bubble.webp" alt="">聊天</span></label>
-        <label class="check-row"><input id="scene-sing" type="checkbox" checked> <span><img class="ui-icon" src="../../assets/habit-icons/study-podcast.webp" alt="">唱歌</span></label>
-        <label class="check-row"><input id="scene-rebellion" type="checkbox" checked> <span><img class="ui-icon" src="../../assets/habit-icons/x-boxing.webp" alt="">叛變(AI 叛變橋段時自動切)</span></label>
-        <div class="form-actions" style="margin-top:10px">
-          <button id="obs-setup-scenes">一鍵建場景</button>
+      <section class="howto" id="studio-sync">
+        <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/cast-scene.webp" alt="">網頁布局
+          <button type="button" class="secondary" id="layout-refresh">重新讀取</button>
         </div>
-        <div class="hint" id="scene-result" style="margin-top:6px"></div>
-      </div>
+        <div class="layout-grid">
+          <span>同步</span><span>網頁布局</span><span>OBS 場景</span>
+          <label><input id="scene-sing" type="checkbox" checked> 唱歌</label>
+          <select id="layout-sing" aria-label="唱歌布局"></select>
+          <input type="text" id="target-sing" aria-label="唱歌場景" list="obs-targets" maxlength="128">
+          <label><input id="scene-game" type="checkbox" checked> 遊戲</label>
+          <select id="layout-game" aria-label="遊戲布局"></select>
+          <input type="text" id="target-game" aria-label="遊戲場景" list="obs-targets" maxlength="128">
+          <label><input id="scene-chat" type="checkbox" checked> 聊天</label>
+          <select id="layout-chat" aria-label="聊天布局"></select>
+          <input type="text" id="target-chat" aria-label="聊天場景" list="obs-targets" maxlength="128">
+        </div>
+        <datalist id="obs-targets"></datalist>
+        <div class="layout-options">
+          <label for="scene-skin">背景</label>
+          <select id="scene-skin">
+            <option value="web">跟隨網頁</option>
+            <option value="midnight">深夜</option>
+            <option value="daylight">白晝</option>
+          </select>
+          <label><input id="scene-rebellion" type="checkbox"> 另外建立叛變場景</label>
+        </div>
+        <p class="howto-note">同步會更新 CharaCast 來源，保留鏡頭、擷取與音訊。找不到的場景會自動建立。</p>
+        <div class="form-actions"><button id="obs-setup-scenes" disabled>同步網頁布局</button></div>
+        <div class="hint" role="status" id="scene-result"></div>
+      </section>
 
       <!-- 🔗 本機配對 -->
       <div class="howto" style="margin-top:18px">

@@ -1,0 +1,94 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { inspectStudio, syncStudio } = require('../src/lib/studioSync');
+
+function fixture() {
+  const scenes = new Map([['演唱',[]]]);
+  const inputs = new Map();
+  const routes = { sing:'演唱', game:'遊戲', chat:'聊天' };
+  const layouts = Object.entries(routes).map(([id,name]) => ({
+    id, name, types:['avatar','chat','bubble','queue'], theme:'clear',
+    url:'https://example.org/stage.html?id=' + id + '&token=secret',
+  }));
+  const urls = { overlay:'https://example.org/overlay.html?token=secret', studio:{ routes, layouts } };
+  const choices = layouts.map(({ id,name }) => ({ kind:id, id, scene:name }));
+  let serial = 0;
+  const add = (scene, name, settings, kind = 'browser_source') => {
+    inputs.set(name, settings);
+    const item = { sceneItemId:++serial, sourceName:name, sceneItemEnabled:true, inputKind:kind };
+    scenes.get(scene).push(item);
+    return item;
+  };
+  add('演唱','深夜｜房間背景(演唱)',{ is_local_file:true, local_file:'room-sing.html', css:'/*user*/' });
+  add('演唱','深夜｜編排・演唱',{ url:layouts[0].url, css:'/*stage*/' });
+  add('演唱','深夜｜點歌清單',{});
+  add('演唱','鏡頭',{ active:true },'capture');
+  add('演唱','麥克風',{ active:true },'audio');
+  const obs = { async call(method, args = {}) {
+    const { inputName, sceneName, sceneItemId, inputSettings } = args;
+    const items = scenes.get(sceneName);
+    switch (method) {
+      case 'GetStreamStatus': return { outputActive:this.live };
+      case 'GetRecordStatus': return { outputActive:this.record };
+      case 'GetVideoSettings': return { baseWidth:1920, baseHeight:1080 };
+      case 'GetSceneList': return { scenes:[...scenes.keys()].map(sceneName => ({ sceneName })) };
+      case 'GetSceneItemList': return { sceneItems:structuredClone(items) };
+      case 'GetInputSettings': return { inputSettings:structuredClone(inputs.get(inputName)) };
+      case 'SetInputSettings': inputs.set(inputName, args.overlay ? { ...inputs.get(inputName), ...inputSettings } : inputSettings); break;
+      case 'SetSceneItemEnabled': items.find(i => i.sceneItemId === sceneItemId).sceneItemEnabled = args.sceneItemEnabled; break;
+      case 'CreateInput': return add(sceneName, inputName, inputSettings);
+      case 'CreateScene': if (this.fail === sceneName) throw Error('interrupted'); scenes.set(sceneName,[]); break;
+      case 'RemoveScene': scenes.delete(sceneName); break;
+      case 'RemoveSceneItem': {
+        const [old] = items.splice(items.findIndex(i => i.sceneItemId === sceneItemId),1);
+        inputs.delete(old.sourceName);
+        break;
+      }
+      case 'SetSceneItemIndex': assert.equal(args.sceneItemIndex,0); break;
+      default: throw Error(method);
+    }
+  } };
+  return { obs, scenes, inputs, choices, urls, sync:skin => syncStudio(obs,urls,{ choices, skin }) };
+}
+test('網頁對應和布局可選，不送網址到介面', async () => {
+  const { obs, urls } = fixture();
+  const data = await inspectStudio(obs,urls);
+  assert.deepEqual(data.defaults.sing,{ id:'sing', scene:'演唱' });
+  assert(!JSON.stringify(data).includes('secret'));
+});
+test('重複同步不重建或改動鏡頭和音訊，支援兩種背景', async () => {
+  const { obs, urls, scenes, inputs, sync } = fixture();
+  await sync('daylight');
+  const orig = structuredClone(scenes);
+  assert.equal((await inspectStudio(obs,urls)).skin,'daylight');
+  await sync('midnight');
+  assert.deepEqual(scenes, orig);
+  assert.equal(inputs.get('深夜｜房間背景(演唱)').css,'/*user*//*cc-sky*/body.room{--cc-sky:midnight}');
+  assert.equal(inputs.get('深夜｜編排・演唱').css,'/*stage*/');
+  assert.equal(scenes.get('演唱')[2].sceneItemEnabled,false);
+  for (const i of [3,4]) assert(scenes.get('演唱')[i].sceneItemEnabled);
+  assert.match(inputs.get('CharaCast 背景・遊戲').url,/plane=background/);
+  assert.match(inputs.get('CharaCast 編排・遊戲').url,/plane=widgets/);
+});
+test('同步中斷還原舊來源並移除本次新增的場景', async () => {
+  const { obs, sync, inputs, scenes } = fixture();
+  const before = structuredClone([inputs, scenes]);
+  obs.fail = '聊天';
+  await assert.rejects(sync('daylight'), /interrupted/);
+  assert.deepEqual([inputs,scenes],before);
+});
+test('直播中、錄影中、重複場景與外部布局拒絕寫入', async () => {
+  const { obs, sync, choices, inputs } = fixture();
+  const before = structuredClone(inputs);
+  obs.live = true;
+  await assert.rejects(sync('web'),/直播/);
+  obs.live = false;
+  obs.record = true;
+  await assert.rejects(sync('web'),/錄影/);
+  obs.record = false;
+  choices[1].scene = '演唱';
+  await assert.rejects(sync('web'),/不同/);
+  choices[0].id = 'unknown';
+  await assert.rejects(sync('web'),/變更/);
+  assert.deepEqual(inputs,before);
+});
