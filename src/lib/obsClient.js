@@ -113,6 +113,20 @@ class ObsClient extends EventEmitter {
     } catch { return null; }
   }
 
+  async takeoverState(scene, test) {
+    if (!this.connected || !this.obs) return { reason: 'obs_offline' };
+    const [stream, rec, current, scenes] = await Promise.all([
+      this.obs.call('GetStreamStatus'), test ? this.obs.call('GetRecordStatus') : null,
+      this.getCurrentScene(), this._sceneNames(),
+    ]);
+    if (test && (stream.outputActive !== false || rec.outputActive !== false)) return { reason: 'on_air' };
+    if (!test && stream.outputActive !== true) return { reason: 'not_live' };
+    if (!current) return { reason: 'obs_offline' };
+    if (!scenes.includes(scene)) return { reason: 'missing' };
+    if (current === scene) return { reason: 'already' };
+    return { current };
+  }
+
   /** 主動切場景 — relay 從 cloud 收到 obs.set_scene 時呼叫 */
   async setScene(sceneName) {
     if (!this.connected || !this.obs) return false;

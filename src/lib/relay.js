@@ -6,6 +6,8 @@
 //   Cloud message 'tts.say' / 'obs.set_scene'   → 執行 OBS 動作 / 等之後 TTS
 // =====================================================
 
+const { Takeover } = require('./takeover');
+
 class Relay {
   constructor({ obs, cloud, onLog, onTts, onVtsExpression }) {
     this.obs = obs;
@@ -14,11 +16,13 @@ class Relay {
     this.onTts = onTts || (() => {});
     this.onVtsExpression = onVtsExpression || (() => {});
     this._micMutedSince = null;
+    this.takeover = new Takeover(obs, this.onLog);
   }
 
   start() {
     // OBS → Cloud
     this.obs.on('event', (ev) => {
+      if (ev.type === 'obs.scene_changed') this.takeover.sceneChanged(ev.scene);
       if (!this.cloud.isConnected()) return;
       if (ev.type === 'mic.state') {
         // 只關注「麥克風」類 input,過濾掉桌面音訊等(粗判:有 mic/麥/voice 字眼 OR 第一個 input)
@@ -49,7 +53,10 @@ class Relay {
 
     // Cloud → OBS
     this.cloud.on('message', async (msg) => {
-      if (msg.type === 'obs.set_scene') {
+      if (msg.type === 'obs.takeover') {
+        const result = await this.takeover.handle(msg);
+        this.cloud.send({ type: 'obs.takeover.result', requestId: msg.requestId, ...result });
+      } else if (msg.type === 'obs.set_scene') {
         // remember=true(叛變)→ 先記住目前場景,平叛時切回
         if (msg.remember) { this._sceneBefore = await this.obs.getCurrentScene().catch(() => null); }
         const ok = await this.obs.setScene(msg.scene);
