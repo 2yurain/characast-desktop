@@ -165,8 +165,8 @@ async function refreshStatusCards(s) {
   if (changed) {
     $('obs-feedback').dataset.tone = state.connected ? 'ok' : needPass ? 'error' : '';
     $('obs-feedback').textContent = state.connected ? 'OBS 已連線，可以選擇下方的布局。'
-      : needPass ? title + '，請從 OBS 的「顯示連線資訊」複製伺服器密碼。'
-      : state.problem ? 'OBS 沒有回應。請確認已開啟 OBS 及 WebSocket，連接埠要和下方設定相同。'
+      : needPass ? '已找到 OBS，' + (state.problem === 'password' ? '請貼上伺服器密碼。' : '密碼不符，請從「顯示連線資訊」重新複製。')
+      : state.problem ? '還沒連上 OBS。請先開啟伺服器並按「套用」，再核對連接埠。'
       : '正在連接 OBS…';
     $('obs-edit').open = !state.connected;
   }
@@ -232,6 +232,7 @@ async function fillSettingsForm() {
   $('obs-host').value = s.obs?.host || 'localhost';
   $('obs-port').value = s.obs?.port || 4455;
   $('obs-password').value = s.obs?.password || '';
+  showEndpoint();
   $('cloud-url').value = s.cloudUrl || '';
   $('cloud-https-url').value = s.cloudHttpsUrl || '';
   // VTS
@@ -292,6 +293,10 @@ async function fillSettingsForm() {
   }
 }
 
+function showEndpoint() {
+  $('obs-endpoint').textContent = ($('obs-host').value.trim() || 'localhost') + ' · ' + ($('obs-port').value || '4455');
+}
+$('obs-host').oninput = $('obs-port').oninput = showEndpoint;
 $('obs-save').addEventListener('click', async () => {
   const host = $('obs-host').value.trim() || 'localhost';
   const port = Number($('obs-port').value || '4455');
@@ -308,6 +313,7 @@ $('obs-save').addEventListener('click', async () => {
   note.textContent = '正在連接 OBS…';
   try {
     await window.characast.setSettings({ obs:{ host, port, password:$('obs-password').value } });
+    studioProblem = undefined;
     await window.characast.reconnectObs();
   } catch {
     note.dataset.tone = 'error';
@@ -327,8 +333,21 @@ function selectedScenes() {
   }));
 }
 function syncNote(text, tone = '') {
+  $('game-setup').hidden = true;
   $('scene-result').dataset.tone = tone;
   $('scene-result').textContent = text;
+}
+function showCaptureHelp(result) {
+  const help = {
+    missing:['尚未偵測到遊戲擷取', '在 OBS 的「來源」按 ＋，選「遊戲擷取」或「視窗擷取」，指定遊戲視窗。'],
+    hidden:['擷取來源已隱藏', '在 OBS 的「來源」按擷取旁的眼睛，讓遊戲畫面顯示。'],
+    order:['請檢查擷取順序', '在 OBS 的「來源」拖曳遊戲擷取，讓聊天室在遊戲上方、背景在遊戲下方。'],
+    unknown:['請在 OBS 預覽遊戲畫面', '無法自動確認擷取來源。若已看得到遊戲和聊天室，就不用另外新增。'],
+  }[result?.capture];
+  if (!help) return;
+  $('game-title').textContent = '「' + result.scene + '」' + help[0];
+  $('game-step').textContent = help[1];
+  $('game-setup').hidden = false;
 }
 function renderStudio() {
   const ready = studioObs && studioCloud;
@@ -408,6 +427,7 @@ async function loadStudioChoices() {
     if (data.skin === 'mixed') skin.add(new Option('請選擇背景','mixed'));
     skin.value = data.skin;
     studioData = data;
+    if ($('scene-game').checked) showCaptureHelp(data.defaults.game);
   } catch {
     if (version === studioVersion) syncNote('讀取失敗，請檢查連線後重試。', 'error');
   } finally {
@@ -437,10 +457,9 @@ $('obs-setup-scenes').addEventListener('click', async () => {
       }
     }
     if (rebellion) notes.push(({ created:'已建立叛變', skipped_exists:'保留原有叛變' })[res.rebellion] || '叛變建立失敗');
-    const capture = choices.some(c => c.kind === 'game')
-      ? ' 若遊戲區是黑的，請在 OBS 加入「遊戲擷取」或「視窗擷取」，放在「CharaCast 編排」下方、「CharaCast 背景」上方。' : '';
-    syncNote(notes.join('、') + '。到 OBS 的「場景」選取場景查看畫面。' + capture, res.rebellion === 'failed' ? 'error' : 'ok');
-    $('scene-result').scrollIntoView({ block:'nearest' });
+    syncNote(notes.join('、') + '。在 OBS 的「場景」點選名稱即可預覽。', res.rebellion === 'failed' ? 'error' : 'ok');
+    showCaptureHelp(res.report.find(r => r.capture));
+    ($('game-setup').hidden ? $('scene-result') : $('game-setup')).scrollIntoView({ block:'nearest' });
   } catch {
     if (version === studioVersion) syncNote('同步失敗，請確認 OBS 連線。', 'error');
   } finally {

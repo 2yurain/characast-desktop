@@ -16,6 +16,19 @@ function studioData(urls) {
   return urls.studio;
 }
 
+// 只看來源種類與圖層位置，不讀遊戲視窗標題，也不主動擷取螢幕。
+function captureState(items) {
+  const captures = items.filter(i => /^(game_capture|window_capture|monitor_capture|screen_capture|display_capture|screen_capture_kit|xcomposite_input|xshm_input|pipewire-(screen|window)-capture-source)(?:_v\d+)?$/.test(i.inputKind));
+  // 視訊裝置可能是鏡頭或擷取卡。群組、巢狀場景也不能從外層判斷。
+  if (!captures.length) return items.some(i => i.isGroup || i.sourceType === 'OBS_SOURCE_TYPE_SCENE' ||
+    /^(dshow_input|av_capture_input)(?:_v\d+)?$/.test(i.inputKind)) ? 'unknown' : 'missing';
+  const visible = captures.filter(i => i.sceneItemEnabled);
+  if (!visible.length) return 'hidden';
+  const indexOf = re => items.find(i => i.sceneItemEnabled !== false && re.test(i.sourceName) && i.inputKind === 'browser_source')?.sceneItemIndex;
+  const bottom = indexOf(bgName) ?? -1, top = indexOf(stageName) ?? Infinity;
+  return visible.some(i => i.sceneItemIndex == null || (i.sceneItemIndex > bottom && i.sceneItemIndex < top)) ? 'present' : 'order';
+}
+
 async function inspectStudio(obs, urls) {
   const { routes, layouts } = studioData(urls);
   const scenes = obs ? (await obs.call('GetSceneList')).scenes.map(s => s.sceneName) : [];
@@ -23,11 +36,12 @@ async function inspectStudio(obs, urls) {
   let skin;
   for (const kind of kinds) {
     const scene = routes[kind];
-    let saved;
+    let saved, capture;
     if (scenes.includes(scene)) {
       const { sceneItems } = await obs.call('GetSceneItemList', { sceneName:scene });
       const stage = sceneItems.find(x => stageName.test(x.sourceName) && x.inputKind === 'browser_source');
       if (stage) {
+        if (kind === 'game') capture = captureState(sceneItems);
         const { inputSettings } = await obs.call('GetInputSettings', { inputName:stage.sourceName });
         const args = new URL(inputSettings.url || 'about:blank').searchParams;
         saved = layouts.find(l => l.id === args.get('id'));
@@ -39,6 +53,7 @@ async function inspectStudio(obs, urls) {
     const pick = saved || custom.find(l => l.name === scene) || custom.find(l => aliases[kind].test(l.name))
       || layouts.find(l => l.id === 'preset-' + kind);
     defaults[kind] = { scene, id:pick?.id };
+    if (capture) defaults[kind].capture = capture;
   }
   return { scenes, defaults, skin:skin || 'web', layouts:layouts.map(({ id, name }) => ({ id, name })) };
 }
@@ -70,7 +85,7 @@ async function syncStudio(obs, urls, { choices, skin = 'web' }) {
     const sceneName = scene.trim();
     if (names.has(sceneName.toLowerCase())) throw Error('每個布局請選不同的 OBS 場景。');
     names.add(sceneName.toLowerCase());
-    return { sceneName, layout, front:studioUrl(layout,'widgets',skin,overlay.origin),
+    return { sceneName, kind, layout, front:studioUrl(layout,'widgets',skin,overlay.origin),
       back:studioUrl(layout,'background',skin,overlay.origin) };
   });
   const call = (method, params) => obs.call(method, params);
@@ -86,7 +101,7 @@ async function syncStudio(obs, urls, { choices, skin = 'web' }) {
   const undo = [];
   const report = [];
   try {
-    for (const { sceneName, layout, front, back } of plan) {
+    for (const { sceneName, kind, layout, front, back } of plan) {
       await requireIdle(obs);
       const items = byScene.get(sceneName) || [];
       if (!byScene.has(sceneName)) {
@@ -116,7 +131,13 @@ async function syncStudio(obs, urls, { choices, skin = 'web' }) {
       }
       async function upsert(existing, label, url, bottom = false) {
         if (existing) {
-          await configure(existing, { url, width, height }, new URL(url).pathname);
+          await configure(existing, prev => {
+            const next = new URL(url);
+            if (bottom && layout.id === 'preset-game' && new URL(prev.url).searchParams.get('standby') === 'game') {
+              next.searchParams.set('standby','game');
+            }
+            return { url:next.href, width, height };
+          }, new URL(url).pathname);
           await setEnabled(existing,true);
           return;
         }
@@ -139,7 +160,9 @@ async function syncStudio(obs, urls, { choices, skin = 'web' }) {
         await setEnabled(room,true);
         if (find(bgName)) await setEnabled(find(bgName),false);
       } else {
-        await upsert(find(bgName),'背景',back,true);
+        const url = new URL(back);
+        if (!byScene.has(sceneName) && layout.id === 'preset-game') url.searchParams.set('standby','game');
+        await upsert(find(bgName),'背景',url.href,true);
         if (room && local?.is_local_file) await setEnabled(room,false);
       }
       await upsert(find(stageName),'編排',front);
@@ -157,7 +180,16 @@ async function syncStudio(obs, urls, { choices, skin = 'web' }) {
         if (name === 'CharaCast 多功能overlay' || layout.types.includes(old.get(name)) ||
             (/^深夜｜小夏\(/.test(name) && layout.types.includes('avatar'))) await setEnabled(item,false);
       }
-      report.push({ scene:sceneName, status:byScene.has(sceneName) ? 'updated' : 'created' });
+      const result = { scene:sceneName, status:byScene.has(sceneName) ? 'updated' : 'created' };
+      if (kind === 'game') {
+        // 新場景只建立瀏覽器來源。舊場景檢查最終順序，提示讀取失敗不回滾已成功的同步。
+        result.capture = 'missing';
+        if (byScene.has(sceneName)) {
+          const refreshed = await call('GetSceneItemList',{ sceneName }).catch(() => null);
+          result.capture = refreshed ? captureState(refreshed.sceneItems) : 'unknown';
+        }
+      }
+      report.push(result);
     }
     return { ok:true, report };
   } catch (err) {
@@ -170,4 +202,4 @@ async function syncStudio(obs, urls, { choices, skin = 'web' }) {
   }
 }
 
-module.exports = { inspectStudio, syncStudio, requireIdle };
+module.exports = { inspectStudio, syncStudio, requireIdle, captureState };

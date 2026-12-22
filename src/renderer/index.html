@@ -232,19 +232,25 @@
         <p class="hint" id="obs-feedback" role="status">正在確認連線…</p>
         <details id="obs-edit" class="note" open>
           <summary>OBS 連線設定</summary>
-          <p class="howto-note">在 OBS「工具 → WebSocket 伺服器設定」勾選啟用，按「套用」。從「顯示連線資訊」複製伺服器密碼。</p>
-          <div class="obs-credentials">
-            <label for="obs-password">OBS 伺服器密碼</label>
-            <input id="obs-password" type="password" placeholder="貼上 OBS 的密碼" autocomplete="off">
-            <button id="obs-save">儲存並連線</button>
-          </div>
+          <ol class="obs-steps">
+            <li>開啟 OBS 的<strong>工具 → WebSocket 伺服器設定</strong><small>Tools → WebSocket Server Settings</small></li>
+            <li>勾選<strong>啟用 WebSocket 伺服器</strong>，保留密碼驗證，按<strong>套用</strong><small>Enable WebSocket server → Apply</small></li>
+            <li>按<strong>顯示連線資訊</strong>，複製「伺服器密碼」貼到下方<small>Show Connect Info → Server Password → Copy</small></li>
+          </ol>
+          <p class="howto-note">第一次開 OBS？可先取消自動設定精靈，不必開台。請勿在直播中顯示密碼或 QR Code。</p>
           <details class="note" id="obs-network">
-            <summary>主機與連接埠</summary>
+            <summary>主機與連接埠　<span id="obs-endpoint">localhost · 4455</span></summary>
+            <p class="howto-note">同一台電腦保留 localhost。若 OBS 的「伺服器連線埠」不是 4455，請在這裡填相同數字。</p>
             <div class="form-row">
               <div class="form-col"><label for="obs-host">主機</label><input id="obs-host" type="text" placeholder="localhost"></div>
               <div class="form-col"><label for="obs-port">連接埠</label><input id="obs-port" type="number" placeholder="4455" min="1" max="65535"></div>
             </div>
           </details>
+          <div class="obs-credentials">
+            <label for="obs-password">OBS 伺服器密碼</label>
+            <input id="obs-password" type="password" placeholder="貼上 OBS 伺服器密碼（與配對碼不同）" autocomplete="off">
+            <button id="obs-save">儲存並連線</button>
+          </div>
           <button class="ghost" id="open-obs" type="button">下載 OBS Studio ↗</button>
         </details>
       </section>
@@ -281,6 +287,11 @@
         <p class="howto-note">可改名或取消勾選。同步會保留鏡頭、擷取與音訊，不切換場景或開台。請在直播與錄影結束後操作。</p>
         <div class="form-actions"><button id="obs-setup-scenes" disabled>同步網頁布局</button></div>
         <div class="hint" role="status" id="scene-result"></div>
+        <aside id="game-setup" hidden aria-live="polite">
+          <strong id="game-title"></strong>
+          <div id="game-step"></div>
+          <div class="source-order">上層　CharaCast 編排　／　中層　遊戲或視窗擷取　／　底層　CharaCast 背景</div>
+        </aside>
       </section>
 
       <!-- 🔗 本機配對 -->

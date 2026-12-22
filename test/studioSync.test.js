@@ -1,6 +1,53 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { inspectStudio, syncStudio } = require('../src/lib/studioSync');
+const { inspectStudio, syncStudio, captureState } = require('../src/lib/studioSync');
+
+test('區分沒有擷取、已隱藏、放錯圖層及可見的擷取', () => {
+  const stack = [{ inputKind:'browser_source',sourceName:'CharaCast 編排・遊戲',sceneItemIndex:3 },
+    { inputKind:'browser_source',sourceName:'CharaCast 背景・遊戲',sceneItemIndex:1 }];
+  assert.equal(captureState(stack), 'missing');
+  for (const extra of [{ inputKind:'dshow_input' }, { isGroup:true }, { sourceType:'OBS_SOURCE_TYPE_SCENE' }]) {
+    assert.equal(captureState([...stack,extra]), 'unknown');
+  }
+  const shot = { inputKind:'window_capture', sceneItemEnabled:false, sceneItemIndex:2 };
+  assert.equal(captureState([...stack,shot]), 'hidden');
+  shot.sceneItemEnabled = true;
+  assert.equal(captureState([...stack,shot]), 'present');
+  for (const sceneItemIndex of [0,4]) assert.equal(captureState([...stack,{ ...shot,sceneItemIndex }]), 'order');
+});
+
+test('重新讀取會重查擷取，讀取提示失敗不影響同步', async () => {
+  const { obs, sync, urls, scenes } = fixture();
+  await sync('web');
+  assert.equal((await inspectStudio(obs,urls)).defaults.game.capture,'missing');
+  scenes.get('遊戲').push({ inputKind:'game_capture', sceneItemEnabled:true, sourceName:'遊戲擷取' });
+  assert.equal((await inspectStudio(obs,urls)).defaults.game.capture,'present');
+  const call = obs.call.bind(obs);
+  let checks = 0;
+  obs.call = async (method,args) => {
+    if (method === 'GetSceneItemList' && args.sceneName === '遊戲' && ++checks === 2) throw Error('timeout');
+    return call(method,args);
+  };
+  const res = await sync('daylight');
+  assert.equal(res.ok,true);
+  assert.equal(res.report[1].capture,'unknown');
+});
+
+test('新建遊戲只有底層含待機畫面，重複同步保留，既有場景不強加', async () => {
+  const { inputs, choices, urls, sync, scenes } = fixture();
+  const game = urls.studio.layouts[1];
+  choices[1].id = game.id = 'preset-game';
+  game.url = game.url.replace('id=game','id=preset-game');
+  const first = await sync('web');
+  assert.equal(first.report[1].capture,'missing');
+  await sync('web');
+  assert.match(inputs.get('CharaCast 背景・遊戲').url, /standby=game/);
+  assert(!inputs.get('CharaCast 編排・遊戲').url.includes('standby'));
+  scenes.set('其他',[]);
+  choices[1].scene = '其他';
+  await sync('web');
+  assert(!inputs.get('CharaCast 背景・其他').url.includes('standby'));
+});
 
 function fixture() {
   const scenes = new Map([['演唱',[]]]);
