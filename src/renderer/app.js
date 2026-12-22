@@ -66,12 +66,17 @@ $('reply-pin').onclick = () => {
 };
 
 // ============== View 切換 ==============
+function showPairingIfNeeded(status) {
+  const rejected = status.cloud.pairingRejected;
+  const pair = !status.hasToken || rejected;
+  $('view-pair').style.display = pair ? '' : 'none';
+  $('view-status').style.display = pair ? 'none' : '';
+  if (rejected) pairMessage('這台電腦的配對已失效。請回主播後台取得新的配對碼。');
+  return pair;
+}
 async function applyView() {
   const status = await window.characast.getStatus();
-  const hasToken = status.hasToken;
-  $('view-pair').style.display = hasToken ? 'none' : '';
-  $('view-status').style.display = hasToken ? '' : 'none';
-  if (hasToken) {
+  if (!showPairingIfNeeded(status)) {
     await refreshStatusCards(status);
     await fillSettingsForm();
     loadSq();
@@ -86,7 +91,7 @@ function pairMessage(text, ok = false) {
   msg.style.display = '';
 }
 $('open-pair').onclick = async () => {
-  if (!await window.characast.openSetup('pair')) pairMessage('請開啟 characast.co/app.html，在首頁按「下載與配對」。');
+  if (!await window.characast.openSetup('pair')) pairMessage('請開啟 characast.co/app.html，在首頁按「OBS 與配對」。');
 };
 $('open-obs').onclick = async () => {
   if (!await window.characast.openSetup('obs')) $('obs-feedback').textContent = '請到 obsproject.com/download 下載 OBS Studio。';
@@ -211,6 +216,10 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
 });
 
 window.characast.onStatus((s) => {
+  if (s.cloud.pairingRejected) {
+    showPairingIfNeeded(s);
+    return;
+  }
   refreshStatusCards(s);
   // 同步更新帳號 tab 的狀態
   const accEl = $('account-status');

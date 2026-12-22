@@ -4,7 +4,7 @@
 
 ## 下載安裝
 
-可從主播後台的「下載與配對」查看 Windows 版本，或到 [Releases](https://github.com/2yurain/characast-desktop/releases/latest) 查看發行紀錄。
+Windows 版尚未簽章，暫停公開發布。已有桌面版可從主播後台的「OBS 與配對」產生配對碼。新用戶可以先在同一頁選擇網頁範本，儲存後複製網址到 OBS 的瀏覽器來源。
 
 > 0.1.85 為未簽章的測試版。若 Windows 無法確認發行者，請先停止安裝。需要受信任版本的使用者可先使用網頁後台。
 

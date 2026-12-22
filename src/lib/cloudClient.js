@@ -33,12 +33,15 @@ class CloudClient extends EventEmitter {
     this.authed = false;
     this.connectedAt = null;
     this.reconnectAttempt = 0;
+    this.pairingRejected = false;
     this._reconnectTimer = null;
     this._pingTimer = null;
     this._stopped = false;
   }
 
   connect({ url, desktopToken }) {
+    this.pairingRejected = false;
+    this.reconnectAttempt = 0;
     this.url = url;
     this.token = desktopToken;
     this._stopped = false;
@@ -98,6 +101,7 @@ class CloudClient extends EventEmitter {
     return {
       url: this.url,
       authed: this.authed,
+      pairingRejected: this.pairingRejected,
       connectedAt: this.connectedAt,
       reconnectAttempt: this.reconnectAttempt,
       readyState: this.ws ? this.ws.readyState : -1,
@@ -123,7 +127,6 @@ class CloudClient extends EventEmitter {
     ws.on('open', () => {
       if (this.ws !== ws) return;
       this.connectedAt = new Date();
-      this.reconnectAttempt = 0;
       this.emit('log', { level: 'info', msg: 'cloud:連線開啟,送 hello' });
       this.send({ type: 'hello', desktopToken: this.token, replayAck: true, takeoverAck: true });
       this._startPing();
@@ -151,12 +154,14 @@ class CloudClient extends EventEmitter {
 
     if (msg.type === 'auth.ok') {
       this.authed = true;
+      this.reconnectAttempt = 0;
       this.emit('log', { level: 'info', msg: 'cloud:認證成功 ✓' });
       this.emit('status', this.getStatus());
       this.emit('authed');
       return;
     }
     if (msg.type === 'auth.fail') {
+      this.pairingRejected = true;
       this.emit('log', { level: 'err', msg: `cloud:認證失敗 ${msg.error || ''}` });
       this.disconnect();
       this.emit('authFail', msg.error || 'unknown');
