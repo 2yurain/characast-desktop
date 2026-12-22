@@ -7,3 +7,7 @@ build/
 .env.local
 *.local
 electron-builder.yml.local
+*.pfx
+*.p12
+*.pem
+*.key

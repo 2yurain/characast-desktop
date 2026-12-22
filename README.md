@@ -6,7 +6,17 @@
 
 到 [Releases](https://github.com/2yurain/characast-desktop/releases/latest) 下載最新版安裝檔，裝好後會自動更新。
 
-> 未簽章,Windows SmartScreen 跳警告時點「更多資訊 → 仍要執行」。
+> 0.1.85 為未簽章的測試版。若 Windows 無法確認發行者，請先停止安裝。需要受信任版本的使用者可先使用網頁後台。
+
+## Windows 發布
+
+本機開發使用 `npm run build:win`，不會上傳。正式版先調整版本號並推送程式碼，設定 `CC_WINDOWS_PUBLISHER` 為憑證的發行者名稱，再選擇一種簽章來源。
+
+- Windows 憑證存放區使用 `CC_WINDOWS_CERTIFICATE_SUBJECT`。
+- 檔案憑證使用 electron-builder 的 `WIN_CSC_LINK` 與 `WIN_CSC_KEY_PASSWORD`，由建置環境提供。
+- Microsoft Artifact Signing 使用 `CC_SIGN_ENDPOINT`、`CC_SIGN_ACCOUNT`、`CC_SIGN_PROFILE` 及已授權的 Azure 身分。
+
+執行 `npm run build:win:signed` 可在本機驗證正式版。使用 `npm run publish:win` 會重新建置並驗證主程式、安裝檔、時間戳、更新資訊及發行者後，才透過已登入的 GitHub CLI 建立版本。缺少簽章時不發布。請勿將憑證和密碼寫入儲存庫。
 
 ## 第一次設定
 

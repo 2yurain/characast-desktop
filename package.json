@@ -9,11 +9,12 @@
     "start": "electron .",
     "test": "node --test",
     "dev": "electron . --enable-logging",
-    "build": "electron-builder",
-    "build:win": "electron-builder --win",
+    "build": "electron-builder --publish never",
+    "build:win": "electron-builder --win --publish never",
+    "build:win:signed": "node tools/release-win.cjs",
     "build:mac": "electron-builder --mac",
     "build:linux": "electron-builder --linux",
-    "publish:win": "electron-builder --win --publish always",
+    "publish:win": "node tools/release-win.cjs --publish",
     "publish:mac": "electron-builder --mac --publish always"
   },
   "author": "Yurain",
@@ -26,7 +27,8 @@
   },
   "devDependencies": {
     "electron": "^42.3.3",
-    "electron-builder": "^26.8.1"
+    "electron-builder": "^26.8.1",
+    "js-yaml": "^4.2.0"
   },
   "build": {
     "appId": "app.characast.desktop",
