@@ -121,6 +121,7 @@ class CloudClient extends EventEmitter {
     this.authed = false;
 
     ws.on('open', () => {
+      if (this.ws !== ws) return;
       this.connectedAt = new Date();
       this.reconnectAttempt = 0;
       this.emit('log', { level: 'info', msg: 'cloud:連線開啟,送 hello' });
@@ -129,8 +130,9 @@ class CloudClient extends EventEmitter {
       this.emit('status', this.getStatus());
     });
 
-    ws.on('message', (raw) => this._handleMessage(raw));
+    ws.on('message', (raw) => { if (this.ws === ws) this._handleMessage(raw); });
     ws.on('close', (code, reason) => {
+      if (this.ws !== ws) return;
       this.emit('log', { level: 'warn', msg: `cloud:斷線 ${code} ${reason}` });
       this.authed = false;
       this._stopPing();

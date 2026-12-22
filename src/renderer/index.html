@@ -21,14 +21,12 @@
   <!-- Pair view(沒 token 時顯示) -->
   <section id="view-pair" class="view" style="display:none">
     <h2>配對 CharaCast 帳號</h2>
-    <p class="hint">
-      請先到 <code>https://characast.co/app.html</code> 登入,
-      找「Desktop Client」面板,點「產生配對碼」拿到 6 位碼,輸入下方。
-    </p>
-    <label>配對碼</label>
-    <input id="pair-input" type="text" maxlength="6" placeholder="如:K2P7AB" autocomplete="off">
+    <p class="hint">在直播用的帳號按「產生配對碼」，再回到這裡貼上。配對後就能設定 OBS。</p>
+    <button type="button" id="open-pair" class="ghost">開啟主播後台取得配對碼 ↗</button>
+    <label for="pair-input">配對碼 · 15 分鐘內有效</label>
+    <input id="pair-input" type="text" maxlength="12" placeholder="6 位英數字" autocomplete="off" spellcheck="false" autocapitalize="characters">
     <button id="pair-btn">配對</button>
-    <div id="pair-msg" class="msg" style="display:none"></div>
+    <div id="pair-msg" role="status" class="msg" style="display:none"></div>
   </section>
 
   <!-- Status view(有 token 時顯示) -->
@@ -47,7 +45,7 @@
         <div class="card-pill" id="obs-pill">—</div>
         <div class="card-meta" id="obs-meta">—</div>
         <button class="ghost" id="obs-reconnect">重連</button>
-        <span class="hint-link" id="obs-hint-link" style="display:none">→ 怎麼設定 OBS?</span>
+        <button type="button" class="hint-link" id="obs-hint-link">設定 OBS 連線</button>
       </div>
       <div class="status-card" id="vts-card">
         <div class="card-title">VTube Studio</div>
@@ -229,29 +227,34 @@
       </div>
 
       <!-- 🎬 OBS 連線(Host / Port / 密碼)-->
-      <div class="howto" style="margin-top:18px">
-        <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/cast-live.webp" alt="">OBS 連線</div>
-        <details class="note"><summary>怎麼設定 OBS WebSocket(3 步)</summary>
-          <ol class="howto-list" style="margin-top:6px">
-            <li>開 <strong>OBS Studio</strong>(沒裝 → <a href="https://obsproject.com" target="_blank">下載</a>)</li>
-            <li>上方選單 <strong>Tools / 工具</strong> → <strong>WebSocket Server Settings</strong> → 勾 <strong>Enable WebSocket Server</strong> → 點 <strong>Show Connect Info</strong> → 複製 <strong>Server Password</strong></li>
-            <li>把密碼貼到下方 <code>Password</code> 欄 → 點「儲存 + 重連」</li>
-          </ol>
-          <div class="howto-note">⚠ 注意:「隱藏」audio source(眼睛 icon)不是「靜音」。靜音才會觸發 — 點 input 旁邊的喇叭 icon 才對。</div>
+      <section class="howto" id="obs-connect">
+        <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/cast-live.webp" alt="">1　連接 OBS</div>
+        <p class="hint" id="obs-feedback" role="status">正在確認連線…</p>
+        <details id="obs-edit" class="note" open>
+          <summary>OBS 連線設定</summary>
+          <p class="howto-note">在 OBS「工具 → WebSocket 伺服器設定」勾選啟用，按「套用」。從「顯示連線資訊」複製伺服器密碼。</p>
+          <div class="obs-credentials">
+            <label for="obs-password">OBS 伺服器密碼</label>
+            <input id="obs-password" type="password" placeholder="貼上 OBS 的密碼" autocomplete="off">
+            <button id="obs-save">儲存並連線</button>
+          </div>
+          <details class="note" id="obs-network">
+            <summary>主機與連接埠</summary>
+            <div class="form-row">
+              <div class="form-col"><label for="obs-host">主機</label><input id="obs-host" type="text" placeholder="localhost"></div>
+              <div class="form-col"><label for="obs-port">連接埠</label><input id="obs-port" type="number" placeholder="4455" min="1" max="65535"></div>
+            </div>
+          </details>
+          <button class="ghost" id="open-obs" type="button">下載 OBS Studio ↗</button>
         </details>
-        <div class="form-row">
-          <div class="form-col"><label>Host</label><input id="obs-host" type="text" placeholder="localhost"></div>
-          <div class="form-col"><label>Port</label><input id="obs-port" type="number" placeholder="4455"></div>
-        </div>
-        <label>Password</label>
-        <input id="obs-password" type="password" placeholder="從 OBS Show Connect Info 複製,沒設可空">
-        <div class="form-actions"><button id="obs-save">儲存 + 重連</button></div>
-      </div>
+      </section>
 
       <section class="howto" id="studio-sync">
-        <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/cast-scene.webp" alt="">網頁布局
+        <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/cast-scene.webp" alt="">2　套用網頁布局
           <button type="button" class="secondary" id="layout-refresh">重新讀取</button>
         </div>
+        <p id="studio-guide" class="hint" role="status">連接 OBS 後會自動讀取布局。</p>
+        <fieldset id="studio-options" hidden disabled aria-label="布局與場景">
         <div class="layout-grid">
           <span>同步</span><span>網頁布局</span><span>OBS 場景</span>
           <label><input id="scene-sing" type="checkbox" checked> 唱歌</label>
@@ -274,7 +277,8 @@
           </select>
           <label><input id="scene-rebellion" type="checkbox"> 另外建立叛變場景</label>
         </div>
-        <p class="howto-note">同步會更新 CharaCast 來源，保留鏡頭、擷取與音訊。找不到的場景會自動建立。</p>
+        </fieldset>
+        <p class="howto-note">可改名或取消勾選。同步會保留鏡頭、擷取與音訊，不切換場景或開台。請在直播與錄影結束後操作。</p>
         <div class="form-actions"><button id="obs-setup-scenes" disabled>同步網頁布局</button></div>
         <div class="hint" role="status" id="scene-result"></div>
       </section>

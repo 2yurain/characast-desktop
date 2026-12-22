@@ -32,7 +32,7 @@ class VtsClient extends EventEmitter {
     this._lastMouth = -1;
   }
 
-  getStatus() { return { connected: this.connected, authed: this.authed }; }
+  getStatus() { return { enabled: !!this.config?.enabled, connected: this.connected, authed: this.authed }; }
 
   connect(config) {
     this.config = config || {};

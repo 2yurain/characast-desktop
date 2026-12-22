@@ -79,26 +79,48 @@ async function applyView() {
 }
 
 // ============== Pair view ==============
+function pairMessage(text, ok = false) {
+  const msg = $('pair-msg');
+  msg.className = 'msg ' + (ok ? 'ok' : 'err');
+  msg.textContent = text;
+  msg.style.display = '';
+}
+$('open-pair').onclick = async () => {
+  if (!await window.characast.openSetup('pair')) pairMessage('請開啟 characast.co/app.html，在首頁按「下載與配對」。');
+};
+$('open-obs').onclick = async () => {
+  if (!await window.characast.openSetup('obs')) $('obs-feedback').textContent = '請到 obsproject.com/download 下載 OBS Studio。';
+};
 $('pair-btn').addEventListener('click', async () => {
-  const code = $('pair-input').value.trim().toUpperCase();
-  const msg = $('pair-msg'); msg.style.display = 'none';
-  if (code.length !== 6) {
-    msg.className = 'msg err'; msg.textContent = '配對碼是 6 位'; msg.style.display = '';
+  if ($('pair-btn').disabled) return;
+  const input = $('pair-input');
+  const code = input.value.normalize('NFKC').replace(/[\s-]/g, '').toUpperCase();
+  if (!/^[A-Z2-9]{6}$/.test(code)) {
+    pairMessage('請貼上主播後台產生的 6 位英數配對碼。');
+    input.select();
     return;
   }
-  $('pair-btn').disabled = true; $('pair-btn').textContent = '配對中…';
-  const r = await window.characast.exchangePairCode(code);
-  $('pair-btn').disabled = false; $('pair-btn').textContent = '配對';
-  if (r.ok) {
-    msg.className = 'msg ok'; msg.textContent = `✓ 配對成功(${r.email || ''}),已自動連線`; msg.style.display = '';
-    setTimeout(() => applyView(), 1000);
-  } else {
-    msg.className = 'msg err'; msg.textContent = '失敗:' + r.error; msg.style.display = '';
+  $('pair-btn').disabled = input.disabled = true;
+  $('pair-btn').textContent = '配對中…';
+  $('pair-msg').style.display = 'none';
+  let paired = false;
+  try {
+    const result = await window.characast.exchangePairCode(code);
+    if (!result.ok) { pairMessage(result.error); return; }
+    paired = true;
+    input.value = '';
+    await applyView();
+    openObsSetup();
+  } catch {
+    pairMessage(paired ? '已配對，請重新開啟桌面版。' : '暫時連不上配對服務，請檢查網路後重試。');
+  } finally {
+    $('pair-btn').disabled = input.disabled = false;
+    $('pair-btn').textContent = '配對';
+    if (!paired) input.select();
   }
 });
-
 $('pair-input').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') $('pair-btn').click();
+  if (e.key === 'Enter' && !e.isComposing) $('pair-btn').click();
 });
 
 // ============== Status view ==============
@@ -129,39 +151,48 @@ async function refreshStatusCards(s) {
   else setPill($('cloud-pill'), 'error', `斷線(重試 ${s.cloud.reconnectAttempt})`);
   $('cloud-meta').textContent = s.cloud.connectedAt ? `已連 ${fmtTime(s.cloud.connectedAt)}` : '';
 
-  // OBS
-  const card = $('obs-card');
-  if (s.obs.connected) {
-    setPill($('obs-pill'), 'connected', '已連線');
-    card.classList.remove('error-state');
-    $('obs-hint-link').style.display = 'none';
-  } else {
-    setPill($('obs-pill'), 'error', `斷線(重試 ${s.obs.reconnectAttempt})`);
-    card.classList.add('error-state');
-    $('obs-hint-link').style.display = '';
+  // OBS 依真正的連線回報更新，不把已配對當成已連線。
+  const state = s.obs;
+  const needPass = state.problem === 'password' || state.problem === 'wrong-password';
+  const title = state.connected ? '已連線' : needPass
+    ? (state.problem === 'password' ? '需要密碼' : '密碼不符')
+    : state.problem ? '等待 OBS' : '連線中';
+  setPill($('obs-pill'), state.connected ? 'connected' : needPass ? 'error' : 'connecting', title);
+  $('obs-card').classList.toggle('error-state', needPass);
+  $('obs-hint-link').textContent = state.connected ? '套用網頁布局' : '設定 OBS 連線';
+  $('obs-meta').textContent = state.config ? state.config.host + ':' + state.config.port : '';
+  const changed = state.connected !== studioObs || state.problem !== studioProblem;
+  if (changed) {
+    $('obs-feedback').dataset.tone = state.connected ? 'ok' : needPass ? 'error' : '';
+    $('obs-feedback').textContent = state.connected ? 'OBS 已連線，可以選擇下方的布局。'
+      : needPass ? title + '，請從 OBS 的「顯示連線資訊」複製伺服器密碼。'
+      : state.problem ? 'OBS 沒有回應。請確認已開啟 OBS 及 WebSocket，連接埠要和下方設定相同。'
+      : '正在連接 OBS…';
+    $('obs-edit').open = !state.connected;
   }
-  $('obs-meta').textContent = s.obs.config ? `${s.obs.config.host}:${s.obs.config.port}` : '';
+  studioProblem = state.problem;
+  updateStudioConnection(s);
 
   // VTube Studio
   if (s.vts) {
     if (s.vts.authed) setPill($('vts-pill'), 'connected', '已授權');
     else if (s.vts.connected) setPill($('vts-pill'), 'connecting', '授權中');
-    else setPill($('vts-pill'), 'error', '未連線');
+    else setPill($('vts-pill'), s.vts.enabled ? 'error' : '', s.vts.enabled ? '未連線' : '選用 · 未啟用');
     const meta = $('vts-meta'); if (meta) meta.textContent = s.vts.authed ? '表情 + 嘴型已連動' : '在 VTuber 分頁啟用';
   }
 }
 
-// 點「→ 怎麼設定 OBS?」切到「設定」分頁(OBS 連線已併入這裡)+ 捲到 OBS 連線卡
-document.addEventListener('click', (e) => {
-  if (e.target && e.target.id === 'obs-hint-link') {
-    e.preventDefault();
-    switchTab('account');
-    setTimeout(() => {
-      const h = document.getElementById('obs-host')?.closest('.howto');
-      h?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 50);
+function openObsSetup() {
+  switchTab('account');
+  if (studioObs) {
+    $('studio-sync').scrollIntoView({ block:'start' });
+  } else {
+    $('obs-edit').open = true;
+    $('obs-connect').scrollIntoView({ block:'start' });
+    $('obs-password').focus({ preventScroll:true });
   }
-});
+}
+$('obs-hint-link').onclick = openObsSetup;
 
 // Tab 切換
 function switchTab(name) {
@@ -173,6 +204,7 @@ function switchTab(name) {
   });
   document.querySelector('.tab-scroll').scrollTop = 0;
   document.querySelectorAll('.tab-pane').forEach((p) => p.classList.toggle('active', p.dataset.tab === name));
+  if (name === 'account' && !studioData) loadStudioChoices();
 }
 document.querySelectorAll('.tab-btn').forEach((btn) => {
   btn.addEventListener('click', () => switchTab(btn.dataset.tab));
@@ -261,27 +293,108 @@ async function fillSettingsForm() {
 }
 
 $('obs-save').addEventListener('click', async () => {
-  await window.characast.setSettings({
-    obs: {
-      host: $('obs-host').value.trim() || 'localhost',
-      port: Number($('obs-port').value) || 4455,
-      password: $('obs-password').value,
-    },
-  });
-  window.characast.reconnectObs();
+  const host = $('obs-host').value.trim() || 'localhost';
+  const port = Number($('obs-port').value || '4455');
+  const note = $('obs-feedback');
+  if (!$('obs-port').validity.valid || !Number.isInteger(port) || port < 1 || port > 65535) {
+    $('obs-network').open = true;
+    $('obs-port').focus();
+    note.dataset.tone = 'error';
+    note.textContent = '請輸入 1 到 65535 之間的連接埠。';
+    return;
+  }
+  $('obs-save').disabled = true;
+  note.dataset.tone = '';
+  note.textContent = '正在連接 OBS…';
+  try {
+    await window.characast.setSettings({ obs:{ host, port, password:$('obs-password').value } });
+    await window.characast.reconnectObs();
+  } catch {
+    note.dataset.tone = 'error';
+    note.textContent = '無法連線，請確認設定後重試。';
+  } finally { $('obs-save').disabled = false; }
 });
+$('obs-password').onkeydown = e => {
+  if (e.key === 'Enter' && !e.isComposing) $('obs-save').click();
+};
 
 const studioKinds = ['sing','game','chat'];
-let studioBusy = false;
+let studioBusy = false, studioData = null, studioVersion = 0;
+let studioObs, studioCloud, studioProblem;
+function selectedScenes() {
+  return studioKinds.filter(k => $('scene-' + k).checked).map(kind => ({
+    kind, scene:$('target-' + kind).value.trim(), id:$('layout-' + kind).value,
+  }));
+}
+function syncNote(text, tone = '') {
+  $('scene-result').dataset.tone = tone;
+  $('scene-result').textContent = text;
+}
+function renderStudio() {
+  const ready = studioObs && studioCloud;
+  $('layout-refresh').disabled = !ready || studioBusy;
+  $('studio-options').hidden = !ready || !studioData;
+  $('studio-options').disabled = studioBusy || !ready || !studioData;
+  $('obs-setup-scenes').disabled = true;
+  const guide = $('studio-guide');
+  if (!ready) {
+    guide.textContent = studioCloud ? '連接 OBS 後會自動讀取布局。' : '正在等待 CharaCast 雲端連線，連上後會自動讀取。';
+    return;
+  }
+  if (!studioData) {
+    guide.textContent = studioBusy ? '正在讀取網頁布局與 OBS 場景…' : '請按「重新讀取」取得布局。';
+    return;
+  }
+  const choices = selectedScenes();
+  const existing = new Set(studioData.scenes);
+  const names = choices.map(c => c.scene.toLowerCase());
+  if (!choices.length && !$('scene-rebellion').checked) guide.textContent = '請至少勾選一個場景。';
+  else if (choices.some(c => !c.scene || !c.id)) guide.textContent = '請填好已勾選的場景名稱並選擇布局。';
+  else if (new Set(names).size !== names.length) guide.textContent = '場景名稱重複了，請為每個布局指定不同的場景。';
+  else if (choices.length && $('scene-skin').value === 'mixed') guide.textContent = '目前各場景背景不同，請先選擇要同步的背景。';
+  else {
+    const add = choices.filter(c => !existing.has(c.scene)).map(c => c.scene);
+    const update = choices.filter(c => existing.has(c.scene)).map(c => c.scene);
+    const notes = [];
+    if (add.length) notes.push('新增「' + add.join('、') + '」');
+    if (update.length) notes.push('更新「' + update.join('、') + '」的 CharaCast 來源');
+    if ($('scene-rebellion').checked) notes.push('另外建立叛變場景（同名保留）');
+    guide.textContent = '將' + notes.join('，') + '。';
+    $('obs-setup-scenes').disabled = studioBusy;
+  }
+}
+function resetStudio() {
+  studioVersion++;
+  studioData = null;
+  studioBusy = false;
+  $('obs-targets').replaceChildren();
+  for (const kind of studioKinds) {
+    $('layout-' + kind).replaceChildren();
+    $('target-' + kind).value = '';
+  }
+  syncNote('');
+  renderStudio();
+}
+function updateStudioConnection(s) {
+  const cloud = Boolean(s.hasToken && s.cloud.authed);
+  if (studioObs === s.obs.connected && studioCloud === cloud) return;
+  studioObs = s.obs.connected;
+  studioCloud = cloud;
+  if (!studioObs || !studioCloud) { resetStudio(); return; }
+  renderStudio();
+  if (document.querySelector('.tab-pane[data-tab="account"]').classList.contains('active')) loadStudioChoices();
+}
 async function loadStudioChoices() {
-  if (studioBusy) return;
+  if (studioBusy || !studioCloud || !studioObs) { renderStudio(); return; }
+  const version = ++studioVersion;
   studioBusy = true;
-  const out = $('scene-result');
-  $('obs-setup-scenes').disabled = $('layout-refresh').disabled = true;
-  out.textContent = '讀取中…';
+  studioData = null;
+  syncNote('');
+  renderStudio();
   try {
     const data = await window.characast.getObsLayouts();
-    if (!data.ok) { out.textContent = data.reason; return; }
+    if (version !== studioVersion) return;
+    if (!data.ok) { syncNote(data.reason, 'error'); return; }
     $('obs-targets').replaceChildren(...data.scenes.map(s => new Option(s, s)));
     for (const kind of studioKinds) {
       const select = $('layout-' + kind);
@@ -294,34 +407,45 @@ async function loadStudioChoices() {
     skin.querySelector('[value="mixed"]')?.remove();
     if (data.skin === 'mixed') skin.add(new Option('請選擇背景','mixed'));
     skin.value = data.skin;
-    out.textContent = '';
-    $('obs-setup-scenes').disabled = false;
-  } catch { out.textContent = '讀取失敗，請重新連線。'; }
-  finally { studioBusy = false; $('layout-refresh').disabled = false; }
+    studioData = data;
+  } catch {
+    if (version === studioVersion) syncNote('讀取失敗，請檢查連線後重試。', 'error');
+  } finally {
+    if (version === studioVersion) { studioBusy = false; renderStudio(); }
+  }
 }
 $('layout-refresh').addEventListener('click', loadStudioChoices);
-document.querySelector('.tab-btn[data-tab="account"]').addEventListener('click', loadStudioChoices);
-
+$('studio-options').addEventListener('input', () => { syncNote(''); renderStudio(); });
 $('obs-setup-scenes').addEventListener('click', async () => {
-  const btn = $('obs-setup-scenes');
-  const out = $('scene-result');
-  const choices = studioKinds.filter(k => $('scene-' + k).checked).map(kind => ({
-    kind, scene:$('target-' + kind).value.trim(), id:$('layout-' + kind).value,
-  }));
-  const rebellion = $('scene-rebellion').checked;
-  if (!choices.length && !rebellion) { out.textContent = '請至少勾選一個場景。'; return; }
+  renderStudio();
+  if ($('obs-setup-scenes').disabled) return;
+  const choices = selectedScenes(), rebellion = $('scene-rebellion').checked;
   const skin = $('scene-skin').value;
-  if (skin === 'mixed' && choices.length) { out.textContent = '目前背景不同，請先選擇背景。'; return; }
-  studioBusy = btn.disabled = $('layout-refresh').disabled = true;
-  out.textContent = '正在同步 OBS…';
+  const version = ++studioVersion;
+  studioBusy = true;
+  renderStudio();
+  syncNote('正在同步 OBS…');
   try {
     const res = await window.characast.setupObsScenes({ choices, skin, rebellion });
-    if (!res.ok) { out.textContent = res.reason; return; }
+    if (version !== studioVersion) return;
+    if (!res.ok) { syncNote(res.reason, 'error'); return; }
     const notes = res.report.map(r => (r.status === 'created' ? '已建立 ' : '已同步 ') + r.scene);
+    for (const r of res.report) {
+      if (!studioData.scenes.includes(r.scene)) {
+        studioData.scenes.push(r.scene);
+        $('obs-targets').append(new Option(r.scene, r.scene));
+      }
+    }
     if (rebellion) notes.push(({ created:'已建立叛變', skipped_exists:'保留原有叛變' })[res.rebellion] || '叛變建立失敗');
-    out.textContent = notes.join('、');
-  } catch { out.textContent = '同步失敗，請確認 OBS 連線。'; }
-  finally { studioBusy = btn.disabled = $('layout-refresh').disabled = false; }
+    const capture = choices.some(c => c.kind === 'game')
+      ? ' 若遊戲區是黑的，請在 OBS 加入「遊戲擷取」或「視窗擷取」，放在「CharaCast 編排」下方、「CharaCast 背景」上方。' : '';
+    syncNote(notes.join('、') + '。到 OBS 的「場景」選取場景查看畫面。' + capture, res.rebellion === 'failed' ? 'error' : 'ok');
+    $('scene-result').scrollIntoView({ block:'nearest' });
+  } catch {
+    if (version === studioVersion) syncNote('同步失敗，請確認 OBS 連線。', 'error');
+  } finally {
+    if (version === studioVersion) { studioBusy = false; renderStudio(); }
+  }
 });
 
 $('cloud-save').addEventListener('click', async () => {
@@ -403,6 +527,9 @@ $('vts-refresh-hotkeys')?.addEventListener('click', () => window.characast.refre
 $('revoke-btn').addEventListener('click', async () => {
   if (!confirm('撤銷本機配對?之後要重新輸入配對碼。')) return;
   await window.characast.revokePair();
+  $('pair-msg').style.display = 'none';
+  $('pair-input').value = '';
+  resetStudio();
   applyView();
 });
 

@@ -4,7 +4,7 @@
 // 啟動視窗,管理 OBS + Cloud 兩條 WebSocket,IPC 跟 renderer 溝通。
 // =====================================================
 
-const { app, BrowserWindow, ipcMain, session, desktopCapturer, net } = require('electron');
+const { app, BrowserWindow, ipcMain, session, desktopCapturer, net, shell } = require('electron');
 const path = require('path');
 const settings = require('./lib/settings');
 const { CloudClient } = require('./lib/cloudClient');
@@ -82,6 +82,15 @@ function createWindow() {
 
 // ======= IPC handlers =======
 ipcMain.handle('app:version', () => app.getVersion());
+// 僅開啟指定的說明及配對頁，renderer 不能指定任意外部網址。
+ipcMain.handle('setup:open', async (event, page) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return false;
+  const origin = settings.validateCloudUrl(settings.get('cloudHttpsUrl'), { kind:'https' });
+  const url = page === 'obs' ? 'https://obsproject.com/download'
+    : page === 'pair' && origin.ok ? new URL('/app.html#desktop', origin.value).href : null;
+  if (!url) return false;
+  try { await shell.openExternal(url); return true; } catch { return false; }
+});
 ipcMain.handle('settings:get', () => settings.all());
 
 // renderer 只允許改這些 key(白名單,擋掉亂塞鍵 / 原型污染)
@@ -473,12 +482,15 @@ ipcMain.handle('pair:exchange', async (_e, code) => {
   const url = `${httpsUrl.replace(/\/$/, '')}/api/v1/desktop/exchange-code`;
   try {
     const res = await fetch(url, {
+      signal: AbortSignal.timeout(15000),
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code: String(code || '').trim().toUpperCase() }),
     });
-    const j = await res.json();
-    if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+    const j = await res.json().catch(() => null);
+    if (res.status === 429) throw new Error('嘗試次數過多，請稍後再試。');
+    if (!j || res.status >= 500) throw new Error('目前連不上配對服務，請稍後再試。');
+    if (!res.ok) throw new Error(j.error || '請重新取得配對碼。');
     // 驗 token 型別/長度後再存(防 server 回傳異常 / 被中間人塞髒值)
     if (typeof j.desktopToken !== 'string' || j.desktopToken.length < 16 || j.desktopToken.length > 4096) {
       throw new Error('回傳的 token 格式不正確');
@@ -489,8 +501,10 @@ ipcMain.handle('pair:exchange', async (_e, code) => {
     reconnectCloud();
     return { ok: true, tenantId: j.tenantId, email: j.email };
   } catch (e) {
-    pushLog({ level: 'err', msg: `配對失敗:${e.message}` });
-    return { ok: false, error: e.message };
+    const error = e.name === 'TimeoutError' || e.name === 'TypeError'
+      ? '連不上配對服務。請檢查網路，若配對碼已使用，請回後台重新產生。' : e.message;
+    pushLog({ level: 'err', msg: `配對失敗:${error}` });
+    return { ok:false, error };
   }
 });
 
@@ -505,7 +519,7 @@ ipcMain.handle('connect:cloud', () => { reconnectCloud(); return { ok: true }; }
 ipcMain.handle('connect:obs', () => { reconnectObs(); return { ok: true }; });
 
 // OBS 網頁布局。主程序向已配對的頻道取回網址，不傳 token 到 renderer。
-const { inspectStudio, syncStudio } = require('./lib/studioSync');
+const { inspectStudio, syncStudio, requireIdle } = require('./lib/studioSync');
 let syncingStudio = false;
 ipcMain.handle('obs:layouts', async () => {
   try {
@@ -523,6 +537,7 @@ ipcMain.handle('obs:setup-scenes', async (_e, opts = {}) => {
     const urls = await cloud.requestOverlayUrls();
     const result = opts.choices?.length ? await syncStudio(obs.obs, urls, opts) : { ok:true, report:[] };
     if (opts.rebellion === true) {
+      await requireIdle(obs.obs);
       const extra = await obs.setupScenes({ scenes:[{ name:'叛變', sources:[
         { key:'rebellionBg', inputName:'CharaCast 叛變背景' },
         { key:'avatar', inputName:'CharaCast 形象' },

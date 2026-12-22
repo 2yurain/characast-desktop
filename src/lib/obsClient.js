@@ -33,12 +33,15 @@ class ObsClient extends EventEmitter {
     this.obs = null;
     this.connected = false;
     this.config = null;
+    this.problem = null;
     this.reconnectAttempt = 0;
     this._reconnectTimer = null;
     this._stopped = false;
   }
 
   connect({ host = 'localhost', port = 4455, password = '' }) {
+    this.problem = null;
+    this.reconnectAttempt = 0;
     this.config = { host, port, password };
     this._stopped = false;
     this._open();
@@ -60,6 +63,7 @@ class ObsClient extends EventEmitter {
   getStatus() {
     return {
       connected: this.connected,
+      problem: this.problem,
       config: this.config ? { host: this.config.host, port: this.config.port } : null,
       reconnectAttempt: this.reconnectAttempt,
     };
@@ -347,21 +351,18 @@ class ObsClient extends EventEmitter {
     try {
       await obs.connect(url, this.config.password || undefined);
     } catch (e) {
-      const m = String(e?.message || e);
-      // 偵測常見錯誤,給友善提示
-      if (m.includes('authentication') && !this.config.password) {
-        this.emit('log', { level: 'err', msg: '⚠ OBS 需要密碼:Tools → WebSocket Server Settings → Show Connect Info,複製 Server Password 貼到下方「OBS 連線設定」' });
-      } else if (m.includes('authentication')) {
-        this.emit('log', { level: 'err', msg: '⚠ OBS 密碼錯誤,請從 OBS Tools → WebSocket Server Settings → Show Connect Info 重新複製' });
-      } else if (m.includes('ECONNREFUSED') || m.includes('connect')) {
-        this.emit('log', { level: 'warn', msg: '⚠ OBS WebSocket 沒回應 — 確認 OBS 已開啟 + Tools → WebSocket Server Settings → Enable WebSocket Server 已勾' });
-      } else {
-        this.emit('log', { level: 'warn', msg: `obs:連線失敗 ${m}` });
-      }
+      if (this._stopped || this.obs !== obs) return;
+      this.connected = false;
+      const auth = e?.code === 4009 || /authentication/i.test(e?.message || '');
+      this.problem = auth ? (this.config.password ? 'wrong-password' : 'password') : 'unreachable';
+      this.emit('log', { level:'warn', msg:auth ? 'OBS 需要正確的 WebSocket 密碼' : 'OBS 未回應，請確認已開啟 WebSocket 伺服器' });
       this._scheduleReconnect();
+      this.emit('status', this.getStatus());
       return;
     }
 
+    if (this._stopped || this.obs !== obs) { await obs.disconnect().catch(() => {}); return; }
+    this.problem = null;
     this.connected = true;
     this.reconnectAttempt = 0;
     this.emit('log', { level: 'info', msg: 'obs:連線成功 ✓' });
@@ -399,6 +400,8 @@ class ObsClient extends EventEmitter {
       if (data.outputActive) this.startReplayBuffer().catch(() => {});
     });
     obs.on('ConnectionClosed', () => {
+      if (this._stopped || this.obs !== obs) return;
+      this.problem = 'unreachable';
       this.connected = false;
       this.emit('log', { level: 'warn', msg: 'obs:連線關閉' });
       this.emit('status', this.getStatus());

@@ -52,6 +52,12 @@ function studioUrl(layout, plane, skin, origin) {
   return url.href;
 }
 
+async function requireIdle(obs) {
+  if ((await obs.call('GetStreamStatus')).outputActive || (await obs.call('GetRecordStatus')).outputActive) {
+    throw Error('OBS 正在直播或錄影，結束後再同步。');
+  }
+}
+
 async function syncStudio(obs, urls, { choices, skin = 'web' }) {
   const { layouts } = studioData(urls);
   const overlay = new URL(urls.overlay);
@@ -68,12 +74,7 @@ async function syncStudio(obs, urls, { choices, skin = 'web' }) {
       back:studioUrl(layout,'background',skin,overlay.origin) };
   });
   const call = (method, params) => obs.call(method, params);
-  async function requireIdle() {
-    if ((await call('GetStreamStatus')).outputActive || (await call('GetRecordStatus')).outputActive) {
-      throw Error('OBS 正在直播或錄影，結束後再同步。');
-    }
-  }
-  await requireIdle();
+  await requireIdle(obs);
   const { baseWidth:width, baseHeight:height } = await call('GetVideoSettings');
   const { scenes } = await call('GetSceneList');
   const byScene = new Map(), counts = new Map();
@@ -86,7 +87,7 @@ async function syncStudio(obs, urls, { choices, skin = 'web' }) {
   const report = [];
   try {
     for (const { sceneName, layout, front, back } of plan) {
-      await requireIdle();
+      await requireIdle(obs);
       const items = byScene.get(sceneName) || [];
       if (!byScene.has(sceneName)) {
         await call('CreateScene',{ sceneName });
@@ -169,4 +170,4 @@ async function syncStudio(obs, urls, { choices, skin = 'web' }) {
   }
 }
 
-module.exports = { inspectStudio, syncStudio };
+module.exports = { inspectStudio, syncStudio, requireIdle };
