@@ -34,7 +34,8 @@ contextBridge.exposeInMainWorld('characast', {
   // 歌聲共鳴 → main → cloud → OBS overlay(高頻 fire-and-forget)
   resonanceData: (v) => ipcRenderer.send('resonance:data', v),
   // AI 感知:跟雲端要 STT/Vision 設定(開關 + 效能等級)
-  getPerceptionConfig: () => ipcRenderer.invoke('perception:get'),
+  getPerceptionConfig: (refresh) => ipcRenderer.invoke('perception:get', refresh === true),
+  onPerceptionChanged: (cb) => ipcRenderer.on('perception:changed', () => cb()),
   // 本地 whisper 辨識出的主播語音 → main → cloud(只送短文字當脈絡)
   sendActivity: (speaking) => ipcRenderer.send('streamer:activity', speaking),
   setCombat: (enabled) => ipcRenderer.invoke('combat:settings', enabled),

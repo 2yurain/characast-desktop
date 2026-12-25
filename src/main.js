@@ -268,9 +268,13 @@ ipcMain.on('resonance:data', (_e, d) => {
   cloud.send({ type: 'resonance', energy: Number(d.energy) || 0, freq: Number(d.freq) || 0, centroid: Number(d.centroid) || 0 });
 });
 // AI 感知設定:renderer 跟雲端要 STT/Vision 開關 + 效能等級(連不上回 null,讓 renderer 稍後重試)
-ipcMain.handle('perception:get', async () => {
-  try { return await cloud.requestPerceptionConfig(); }
+ipcMain.handle('perception:get', async (_e, refresh) => {
+  try { return await cloud.requestPerceptionConfig(refresh === true ? 12000 : 8000, refresh === true); }
   catch { return null; }
+});
+// 主播換了 Twitch 分類 → 立刻重新同步,不等 30 秒
+cloud.on('message', (msg) => {
+  if (msg.type === 'stream.game' && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('perception:changed');
 });
 ipcMain.on('streamer:activity', (_e, speaking) => {
   if ((typeof speaking === 'boolean' || speaking === null) && cloud.isConnected()) {

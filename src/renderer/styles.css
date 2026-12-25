@@ -258,9 +258,11 @@ button.hint-link:hover { background: none; color: #ffbd99 }
 .live-toggle.off b { color: #ff8f9c }
 #lc-msg { flex: none; margin: 0 0 6px }
 #lc-msg:empty { display: none }
-#match-box { display: flex; gap: 10px; background: var(--panel-2); border-radius: 7px; padding: 6px 10px; margin-bottom: 8px; font-size: 13px }
+#match-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; background: var(--panel-2); border-radius: 7px; padding: 6px 10px; margin-bottom: 8px; font-size: 13px }
 #match-box[hidden] { display: none }
 #match-box strong { flex: none; color: var(--text-dim); font-weight: 600 }
+#match-box label { flex: none; display: flex; align-items: center; gap: 6px; margin: 0 }
+#match-mine { width: 150px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 13px }
 #match-live:empty::before { content: '選角時會認出雙方陣容'; color: var(--text-mute) }
 
 /* 快速控制與分頁裡的開關使用相同狀態。 */

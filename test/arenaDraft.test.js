@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { inspect, readResult, makeTemplates, createMatch, NAME_W, NAME_H } = require('../src/renderer/arenaDraft');
+const { inspect, readResult, makeTemplates, createMatch, votes, NAME_W, NAME_H } = require('../src/renderer/arenaDraft');
 
 // 用假字(每個名字一組固定的方塊筆畫)畫選角畫面,不依賴任何實況截圖
 const heroes = ['甲乙', '丙丁戊', '己', '庚辛', '壬癸子丑', '寅卯', '辰巳午', '未申', '酉戌', '亥'];
@@ -95,4 +95,23 @@ test('對戰後又看到選角就是新的一局,沒看到勝敗畫面也一樣'
   m.draft(seen(['甲乙']), 1000); m.draft(seen(['甲乙']), 4000); m.board(60000);
   m.draft(seen(['己']), 700000);
   assert.equal(m.draft(seen(['己']), 703000).match, 700000);
+});
+
+test('自己選角色優先於畫面認到的,漏掉選角也能補,下一局重新開始', () => {
+  const m = createMatch();
+  m.board(1000);
+  assert.deepEqual(m.pick('己', 2000), { match: 1000, enemies: [], allies: ['己'], mine: '己' });
+  assert.equal(m.pick('己', 3000), null);
+  m.result('win');
+  let last;
+  for (let t = 0; t < 4; t++) last = m.draft(seen(['甲乙'], ['寅卯', '未申'], 1), 100000 + t * 3000) || last;
+  assert.equal(last.mine, '未申');
+  assert.deepEqual(m.pick('寅卯', 112000), { match: 100000, enemies: ['甲乙'], allies: ['寅卯', '未申'], mine: '寅卯' });
+  assert.equal(m.pick('', 113000).mine, '未申');
+});
+
+test('字很清楚時差距小一點也算一票,模糊時不算', () => {
+  assert.equal(votes({ score: .73, margin: .03 }), 1);
+  assert.equal(votes({ score: .61, margin: .03 }), 0);
+  assert.equal(votes({ score: .8, margin: .01 }), 0);
 });

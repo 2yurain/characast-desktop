@@ -1672,10 +1672,10 @@ function momentFromSpeech(text, uttStart, uttEnd) {
 
 // 跟雲端同步 AI 感知設定:開了就上工、關了就停、換等級就重載模型
 let _lastSyncSig = '';
-async function syncPerception() {
+async function syncPerception(refresh) {
   let cfg;
-  try { cfg = await window.characast.getPerceptionConfig(); } catch { cfg = null; }
-  if (!cfg) return;                                     // 雲端還沒連上 → 下次再試
+  try { cfg = await window.characast.getPerceptionConfig(refresh === true); } catch { cfg = null; }
+  if (!cfg) return false;                                     // 雲端還沒連上 → 下次再試
   const tier = cfg.perfTier || 'medium';
 
   // 診斷:雲端回的設定變了就記一行 → 看後台改的有沒有真的傳到這台、是哪個帳號
@@ -1689,6 +1689,7 @@ async function syncPerception() {
   const g = cfg.game || '';
   if (g !== _currentGame) {
     _currentGame = g;
+    _manualGame = '';   // 分類一變就換回自動,免得忘了改回來
     _visLastHash = null;
     _visLastLabel = '';
     resetHud();
@@ -1778,7 +1779,7 @@ let _visTier = null, _visClassifier = null, _visStarting = false;
 let _visTimer = null, _visBusy = false, _visLastHash = null, _visLastLabel = '', _visCanvas = null;
 let _visLocalOn = true, _allowPictures = false;
 // Layer 2(每款遊戲校準,少樣本 CLIP 原型,本地存)
-let _visEmbedder = null, _visEmbedderLoading = null, _visProfiles = {}, _currentGame = '';
+let _visEmbedder = null, _visEmbedderLoading = null, _visProfiles = {}, _currentGame = '', _manualGame = '';
 // 框選區偵測:每款遊戲一組 zones,兩種偵測法。
 //   rate 只提供區域變化線索。傳說對決有計分板時停用，避免移動視角被當成戰鬥。
 //   ocr (人頭比數 / KDA框):讀那塊的數字 → 送「人頭 5:3」這種短文字(重活在桌面端)
@@ -2031,9 +2032,9 @@ function matchScene(vec, game) {
 }
 
 function setCalHint(msg) { const h = $('cal-hint'); if (h) h.textContent = msg; }
-// 有效遊戲名:直播中用偵測到的,否則用手動輸入的(離線校準用)
+// 有效遊戲名:自己填的優先,沒填就用 Twitch 分類
 function effectiveGame() {
-  return perceptionCore.gameKey(_currentGame || $('cal-game-input')?.value, [...Object.keys(_visHud), ...Object.keys(_visProfiles)]);
+  return perceptionCore.gameKey(_manualGame || _currentGame, [...Object.keys(_visHud), ...Object.keys(_visProfiles)]);
 }
 // 場景全自訂:打名字 → 建空場景 → 用清單的「＋擷取」存大事件畫面(多角度更準)。
 // 不放死預設;行為級(團戰/走位)few-shot 抓不準,那種改用「框選區」。
@@ -2051,16 +2052,12 @@ function calAddScene() {
   setCalHint(`✓ 已新增「${name}」— 按它那列的「＋擷取」存大事件畫面`);
 }
 function updateCalUI() {
-  // 直播中偵測到遊戲 → 自動帶入輸入框(使用者還沒手動打才帶,免得蓋掉他打的)
   const inp = $('cal-game-input');
-  if (inp) {
-    if (_currentGame) inp.value = _currentGame;
-    inp.readOnly = Boolean(_currentGame);
-  }
+  if (inp && document.activeElement !== inp) inp.value = _manualGame || _currentGame;
   const hint = $('cal-game-hint');
-  if (hint) hint.textContent = _currentGame
-    ? `直播中偵測到:${_currentGame}(已帶入)`
-    : '直播時自動套用遊戲分類，離線可在上方填寫或選擇遊戲。';
+  if (hint) hint.textContent = _manualGame && _currentGame ? `使用你填的遊戲，Twitch 目前是「${_currentGame}」，分類一改就換回自動`
+    : _currentGame ? '跟著 Twitch 分類，抓錯可以直接改'
+    : '直播時會自動套用 Twitch 分類，沒開台可以自己填';
   renderCalList();
   renderZoneList();   // 框選區清單跟著遊戲換
 }
@@ -2108,7 +2105,17 @@ async function calCapture(label) {
 }
 $('cal-add')?.addEventListener('click', calAddScene);
 $('cal-new-name')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') calAddScene(); });
-$('cal-game-input')?.addEventListener('input', () => { resetHud(); renderCalList(); renderZoneList(); });   // 換遊戲名 → 校準列表 + 框選清單跟著換
+$('cal-game-input').addEventListener('input', (e) => { _manualGame = e.target.value.trim(); _visLastHash = null; resetHud(); updateCalUI(); });
+$('cal-game-input').addEventListener('blur', updateCalUI);   // 清空就換回 Twitch 分類
+$('cal-game-refresh').addEventListener('click', async () => {
+  const b = $('cal-game-refresh');
+  b.disabled = true; b.textContent = '抓取中';
+  _manualGame = '';
+  const ok = await syncPerception(true);
+  updateCalUI();
+  if (ok === false) $('cal-game-hint').textContent = '現在連不上雲端，可以先自己填';
+  b.disabled = false; b.textContent = '重新抓';
+});
 
 // ===== ⚔️ 戰鬥偵測:盯 kill feed 區域的變化頻率（短時間爆量 = 團戰）=====
 async function regionHash(dataUrl, r) {
@@ -2234,8 +2241,22 @@ let _match = arenaDraft.createMatch(), _matchHeroes = [], _matchWorker = null, _
 function setMatchHeroes(list) {
   _matchHeroes = Array.isArray(list) ? list.filter((n) => typeof n === 'string' && n).slice(0, 300) : [];
   $('match-box').hidden = !_matchHeroes.length;
+  const box = $('match-heroes');
+  if (box.childElementCount !== _matchHeroes.length) box.replaceChildren(..._matchHeroes.map((n) => new Option('', n)));
   if (!_matchHeroes.length) $('match-live').textContent = '';
 }
+function sendLineup(lineup) {
+  if (!lineup) return;
+  window.characast.sendMatch({ kind: 'draft', ...lineup });
+  $('match-live').textContent = lineup.enemies.length ? '對面 ' + lineup.enemies.join('、') : '還沒認到對面陣容';
+  if (document.activeElement !== $('match-mine')) $('match-mine').value = lineup.mine;
+}
+$('match-mine').addEventListener('change', (e) => {
+  const name = e.target.value.trim();
+  if (name && !_matchHeroes.includes(name)) { $('match-live').textContent = '沒有這位英雄，請從清單選'; return; }
+  e.target.blur();
+  sendLineup(_match.pick(name, Date.now()));
+});
 function onMatchScan({ data }) {
   if (data.id !== _matchBusy) return;
   _matchBusy = 0;
@@ -2243,15 +2264,13 @@ function onMatchScan({ data }) {
   if (!_ocrTimer || !_matchHeroes.length) return;   // 場景模型還在載入也照讀,跟計分板一樣
   const now = Date.now();
   if (data.seen) {
-    const lineup = _match.draft(data.seen, now);
-    if (!lineup) return;
-    window.characast.sendMatch({ kind: 'draft', ...lineup });
-    $('match-live').textContent = '對面 ' + (lineup.enemies.join('、') || '還在認') + (lineup.mine ? '　主播玩 ' + lineup.mine : '');
+    sendLineup(_match.draft(data.seen, now));
   } else if (data.result && _match.waiting(now)) {
     const end = _match.result(data.result);
     window.characast.sendMatch({ kind: 'result', ...end });
     const label = data.result === 'win' ? '勝利' : '失敗';
     $('match-live').textContent = '上一局' + label;
+    $('match-mine').value = '';
     appendLog({ level: 'info', msg: `Vision 陣容:這局${label}` });
   }
 }
@@ -2411,7 +2430,7 @@ $('score-align').addEventListener('click', () => beginPick(true));
 $('kf-pick-btn').addEventListener('click', () => beginPick(false));
 async function beginPick(scores) {
   if (scores && !effectiveGame()) {
-    $('cal-game-input').value = 'Arena of Valor';
+    _manualGame = 'Arena of Valor';
     updateCalUI();
   }
   const game = effectiveGame();
@@ -2514,6 +2533,7 @@ window.characast.onStatus((s) => {
   _sttLastAuthed = authed;
 });
 setInterval(syncPerception, 30000);
+window.characast.onPerceptionChanged?.(() => syncPerception());
 
 // init
 (async () => {

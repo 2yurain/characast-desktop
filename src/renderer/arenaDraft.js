@@ -173,8 +173,8 @@ const arenaDraft = (() => {
     const few = templates.filter((t) => rough.top.includes(t.name));
     return matchName(few, grid([.95, 1, 1.05], [-2, -1, 0, 1, 2], right ? [-3, -2, -1, 0, 1, 2, 3] : [-5, -3.5, -2, -1, 0, 1, 2, 3.5, 5]));
   }
-  // 有把握的一次算兩票,普通的一票,太接近的不算
-  const votes = (r) => (!r || r.score < .42 || r.margin < .035 ? 0 : r.score >= .5 && r.margin >= .08 ? 2 : 1);
+  // 有把握的一次算兩票,普通的一票,太接近的不算;字很清楚時(趙雲 / 雲纓這種共用字)差距可以小一點
+  const votes = (r) => (!r || r.score < .42 || r.margin < (r.score >= .7 ? .02 : .035) ? 0 : r.score >= .5 && r.margin >= .08 ? 2 : 1);
 
   // 主播自己那列是白字(隊友是藍字):亮的筆畫裡紅色比例最高的那列
   function inkWarmth(image, x, y, font) {
@@ -267,13 +267,23 @@ const arenaDraft = (() => {
   // 一局的先後:選角(陣容投票)→ 對戰 → 勝敗。背景會動、名字會換,所以看最近幾次的多數。
   const ROWS = 6, NEED = 3, NEW_AFTER = 4 * 60000, MATCH_MAX = 70 * 60000;
   function createMatch() {
-    let id = 0, draftAt = 0, boardAt = 0, played = false, rows = [], fixed = [], mine = [], sent = '';
-    const start = (now) => { id = now; draftAt = boardAt = 0; played = false; rows = Array.from({ length: 10 }, () => []); fixed = []; mine = []; sent = ''; };
+    let id = 0, draftAt = 0, boardAt = 0, played = false, rows = [], fixed = [], mine = [], picked = '', sent = '';
+    const start = (now) => { id = now; draftAt = boardAt = 0; played = false; rows = Array.from({ length: 10 }, () => []); fixed = []; mine = []; picked = ''; sent = ''; };
     const settle = (hist) => {
       const n = {};
       for (const [name, v] of hist) if (name) n[name] = (n[name] || 0) + v;
       const [a, b] = Object.entries(n).sort((x, y) => y[1] - x[1]);
       return a && a[1] >= NEED && a[1] >= 2 * (b?.[1] || 0) ? a[0] : '';
+    };
+    // 要送的陣容,沒變就回 null。主播自己選的角色優先於畫面認到的
+    const lineup = () => {
+      const side = (a) => [...new Set(a.filter(Boolean))], me = settle(mine);
+      const own = picked || (me ? fixed[5 + Number(me)] || '' : '');
+      const out = { match: id, enemies: side(fixed.slice(0, 5)), allies: side([picked, ...fixed.slice(5)]).slice(0, 5), mine: own };
+      const key = JSON.stringify(out);
+      if (key === sent || (!out.enemies.length && !out.allies.length)) return null;
+      sent = key;
+      return out;
     };
     const push = (hist, v) => { hist.push(v); if (hist.length > ROWS) hist.shift(); };
     return {
@@ -290,13 +300,13 @@ const arenaDraft = (() => {
         push(mine, [seen.me == null ? '' : String(seen.me), 1]);
         // 認到的先留著,同一格換成別人才改,免得被背景擋住幾次就忘了
         rows.forEach((hist, i) => { fixed[i] = settle(hist) || fixed[i] || ''; });
-        const names = fixed, side = (a) => [...new Set(a.filter(Boolean))];
-        const me = settle(mine);
-        const out = { match: id, enemies: side(names.slice(0, 5)), allies: side(names.slice(5)), mine: me ? names[5 + Number(me)] : '' };
-        const key = JSON.stringify(out);
-        if (key === sent || (!out.enemies.length && !out.allies.length)) return null;
-        sent = key;
-        return out;
+        return lineup();
+      },
+      // 主播自己選角色,這一局有效;漏掉選角畫面也能補
+      pick(name, now) {
+        if (!id || now - Math.max(draftAt, boardAt) > MATCH_MAX) { start(now); draftAt = now; }
+        picked = name;
+        return lineup();
       },
       // 要先看過這局的選角或對戰才算,避免把重播、別人的比賽當成主播的
       waiting(now) { return Boolean(id) && now - Math.max(draftAt, boardAt) < MATCH_MAX && now - draftAt > 30000; },

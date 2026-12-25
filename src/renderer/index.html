@@ -84,7 +84,7 @@
 
     <div class="tab-scroll">
     <div class="tab-pane howto active" data-tab="replies">
-      <div id="match-box" hidden><strong>這一局</strong><div id="match-live" aria-live="polite"></div></div>
+      <div id="match-box" hidden><strong>這一局</strong><label>我玩 <input id="match-mine" list="match-heroes" maxlength="12" placeholder="自動辨識，可自己選"></label><datalist id="match-heroes"></datalist><div id="match-live" aria-live="polite"></div></div>
       <div class="reply-head">
         <h2>即時回覆</h2>
         <span id="reply-status" class="hint">等待連線</span>
@@ -371,8 +371,11 @@
         <div>
           <label for="cal-game-input">遊戲名稱</label>
           <datalist id="known-games"><option value="Arena of Valor">傳說對決</option></datalist>
-          <input id="cal-game-input" list="known-games" maxlength="80" placeholder="例:傳說對決(直播中會自動帶入 Twitch 分類)"
-                 style="width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px">
+          <div style="display:flex;gap:6px">
+            <input id="cal-game-input" list="known-games" maxlength="80" placeholder="例:傳說對決(直播中會自動帶入 Twitch 分類)"
+                 style="flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px">
+            <button type="button" id="cal-game-refresh" class="ghost" style="margin:0">重新抓</button>
+          </div>
           <div id="cal-game-hint" class="hint" style="margin:4px 0 8px">　</div>
           <div id="score-panel" style="background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0 12px">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
