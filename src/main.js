@@ -432,6 +432,12 @@ ipcMain.on('streamer:scoreboard', (_e, scores) => {
   cloud.send({ type: 'streamer.scoreboard', scores });
 });
 
+// 傳說對決這局的陣容、開打與勝敗。只有英雄名和短文字,沒有畫面
+ipcMain.on('streamer:match', (_e, event) => {
+  if (!event || !cloud.isConnected() || settings.get('vision')?.enabled === false) return;
+  cloud.send({ type: 'streamer.match', event });
+});
+
 // 聲音觸發畫面判讀:renderer 在主播有反應時送來 { reason, speech, frames:[{t, img}] } → 轉給 cloud。
 // 這裡再擋一次:最多 4 張、只收 JPEG data URL、單張 ≤ 600KB(雲端也會再驗)
 ipcMain.on('streamer:moment', (_e, payload) => {

@@ -1661,6 +1661,8 @@ async function syncPerception() {
   // --- Vision 是實驗功能:這個帳號不能用(雲端 visionAvailable=false)→ 開關整個藏起來,不讓人開了卻沒反應
   //     舊版雲端沒帶這欄 → undefined → 照舊顯示
   const visAvail = cfg.visionAvailable !== false;
+  // 雲端只在主播勾了這款遊戲時給名單,沒名單就不讀選角和勝敗
+  setMatchHeroes(visAvail ? cfg.arenaHeroes : []);
   $('combat-panel').hidden = !visAvail || !cfg.combatSupported;
   if (!combatBusy) {
     combatActive = Boolean(visAvail && cfg.combatSupported && cfg.combatComment);
@@ -2179,6 +2181,50 @@ function parseOcr(raw) {
   if (groups.length === 2) return groups.join(':');
   return groups.slice(0, 3).join('/');
 }
+// ---- 傳說對決這一局:選角陣容 → 開打 → 勝敗。畫面只在本機背景執行緒讀,只送英雄名和勝敗 ----
+let _match = arenaDraft.createMatch(), _matchHeroes = [], _matchWorker = null, _matchBusy = 0, _matchSeq = 0;
+function setMatchHeroes(list) {
+  _matchHeroes = Array.isArray(list) ? list.filter((n) => typeof n === 'string' && n).slice(0, 300) : [];
+  if (!_matchHeroes.length) $('match-live').textContent = '';
+}
+function onMatchScan({ data }) {
+  if (data.id !== _matchBusy) return;
+  _matchBusy = 0;
+  if (data.error) { appendLog({ level: 'warn', msg: `Vision 陣容:略過(${data.error})` }); return; }
+  if (!_ocrTimer || !_matchHeroes.length) return;   // 場景模型還在載入也照讀,跟計分板一樣
+  const now = Date.now();
+  if (data.seen) {
+    const lineup = _match.draft(data.seen, now);
+    if (!lineup) return;
+    window.characast.sendMatch({ kind: 'draft', ...lineup });
+    $('match-live').textContent = '對面 ' + (lineup.enemies.join('、') || '還在認') + (lineup.mine ? '　主播玩 ' + lineup.mine : '');
+  } else if (data.result && _match.waiting(now)) {
+    const end = _match.result(data.result);
+    window.characast.sendMatch({ kind: 'result', ...end });
+    const label = data.result === 'win' ? '勝利' : '失敗';
+    $('match-live').textContent = '上一局' + label;
+    appendLog({ level: 'info', msg: `Vision 陣容:這局${label}` });
+  }
+}
+function scanMatch(frame) {
+  const now = Date.now();
+  if (hasScores()) { _match.board(now); return; }   // 對戰中不用找選角和勝敗
+  if (!_matchHeroes.length || (_matchBusy && now - _matchBusy < 15000)) return;
+  if (!_matchWorker) {
+    _matchWorker = new Worker('arenaDraftWorker.js');
+    _matchWorker.onmessage = onMatchScan;
+    _matchWorker.onerror = (e) => { _matchBusy = 0; appendLog({ level: 'warn', msg: `Vision 陣容:${e.message || '背景判讀失敗'}` }); };
+  }
+  const c = document.createElement('canvas');
+  c.width = frame.width; c.height = frame.height;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(frame, 0, 0);
+  const image = ctx.getImageData(0, 0, c.width, c.height);
+  _matchBusy = Math.max(now, _matchSeq + 1); _matchSeq = _matchBusy;
+  _matchWorker.postMessage({ id: _matchBusy, heroes: _matchHeroes, wantResult: _match.waiting(now),
+    image: { data: image.data, width: c.width, height: c.height } }, [image.data.buffer]);
+}
+
 function clearArenaReading() {
   _arenaTracker(null, Date.now());
   publishScores(null, true);
@@ -2226,6 +2272,7 @@ async function ocrTick() {
     const frame = await _loadImage(shot);
     if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
     if (automatic) scanArena(frame);
+    if (perceptionCore.isArena(game)) scanMatch(frame);
     scanning = false;
     // 傳說對決無額外自訂欄位時，完全不需要下載通用 OCR。
     if (!zones.length) return;
