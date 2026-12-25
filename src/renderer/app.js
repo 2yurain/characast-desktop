@@ -9,6 +9,23 @@ window.characast.getVersion?.().then((v) => {
   const el = $('app-version'); if (el && v) el.textContent = 'v' + v;
 }).catch(() => {});
 
+// 介面縮放(實際倍率由主程序套用並記住)
+for (const [id, dir] of [['zoom-out', 'out'], ['zoom-reset', 'reset'], ['zoom-in', 'in']]) $(id).onclick = () => window.characast.changeZoom(dir);
+const ZOOM_KEYS = { '+': 'in', '=': 'in', '-': 'out', _: 'out', 0: 'reset' };
+addEventListener('keydown', (e) => {
+  const dir = e.ctrlKey && !e.altKey && ZOOM_KEYS[e.key];
+  if (dir) { e.preventDefault(); window.characast.changeZoom(dir); }   // 擋掉內建縮放,不然會有兩套倍率
+});
+let _zoomWheelAt = 0;
+addEventListener('wheel', (e) => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  if (Date.now() - _zoomWheelAt < 80) return;   // 觸控板一次會送很多下
+  _zoomWheelAt = Date.now();
+  window.characast.changeZoom(e.deltaY < 0 ? 'in' : 'out');
+}, { passive: false });
+window.characast.onZoom?.(zoom => { $('zoom-reset').textContent = zoom + '%'; });
+
 // 這裡只接收配對頻道已送出的台詞，登出或拔掉配對不留前一個帳號的紀錄。
 let replyRows = [], holdReplies = false, unreadReplies = 0;
 function drawReplies() {
@@ -198,6 +215,7 @@ async function refreshStatusCards(s) {
   }
   studioProblem = state.problem;
   updateStudioConnection(s);
+  for (const k of ['cloud', 'obs', 'vts']) $(k + '-pill').closest('.status-card').title = $(k + '-meta').textContent;   // 細節收進滑鼠提示
 
   // VTube Studio
   if (s.vts) {

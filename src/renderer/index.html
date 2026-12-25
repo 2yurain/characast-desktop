@@ -13,7 +13,10 @@
 <body>
 
 <div class="topbar">
-  <div class="brand"><img src="../../assets/characast.svg" width="36" height="36" alt="">CharaCast <span>Desktop</span></div>
+  <div class="brand"><img src="../../assets/characast.svg" width="24" height="24" alt="">CharaCast <span>Desktop</span></div>
+  <div class="zoom" role="group" aria-label="介面縮放" title="也可以用 Ctrl + 滾輪">
+    <button type="button" id="zoom-out" aria-label="縮小">−</button><button type="button" id="zoom-reset" aria-label="回到 100%">100%</button><button type="button" id="zoom-in" aria-label="放大">＋</button>
+  </div>
   <div class="version" id="app-version">v…</div>
 </div>
 
@@ -35,13 +38,13 @@
     <!-- 連線狀態(永遠最上)-->
     <div class="status-grid">
       <div class="status-card">
-        <div class="card-title">CharaCast Cloud</div>
+        <div class="card-title">雲端</div>
         <div class="card-pill" id="cloud-pill">—</div>
         <div class="card-meta" id="cloud-meta">—</div>
         <button class="ghost" id="cloud-reconnect">重連</button>
       </div>
       <div class="status-card" id="obs-card">
-        <div class="card-title">OBS WebSocket</div>
+        <div class="card-title">OBS</div>
         <div class="card-pill" id="obs-pill">—</div>
         <div class="card-meta" id="obs-meta">—</div>
         <button class="ghost" id="obs-reconnect">重連</button>

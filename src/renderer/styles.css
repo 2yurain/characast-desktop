@@ -63,14 +63,17 @@ body {
 
 .topbar {
   display: flex; justify-content: space-between; align-items: center;
-  padding: 14px 22px; border-bottom: 1px solid var(--rule);
+  gap: 10px; padding: 7px 14px; border-bottom: 1px solid var(--rule);
   background: var(--panel);
 }
-.brand { display: flex; align-items: center; gap: 9px; font-size: 21px; font-weight: 750; letter-spacing: -.4px }
+.brand { display: flex; align-items: center; gap: 7px; margin-right: auto; white-space: nowrap; font-size: 15px; font-weight: 750; letter-spacing: -.4px }
 .brand img { flex: none; display: block }
-.brand span { color: var(--text-dim); font-size: 14px; font-weight: 500; letter-spacing: normal }
+.brand span { color: var(--text-mute); font-size: 12px; font-weight: 500; letter-spacing: normal }
 .version { color: var(--text-mute); font: 12px Consolas, monospace }
 .topbar { flex: 0 0 auto }
+.zoom { display: flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden }
+.zoom button { margin: 0; padding: 1px 7px; border-radius: 0; background: transparent; color: var(--text-mute); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums }
+.zoom button:hover { background: var(--panel-2); color: var(--text) }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
 input[type="checkbox"], input[type="range"] { accent-color: var(--ok); cursor: pointer }
 button:disabled { opacity: .55; cursor: not-allowed }
@@ -80,11 +83,12 @@ button, input, textarea, select { font-family: inherit }
 .tab-scroll { scrollbar-width: thin; scrollbar-color: #42546b transparent; overflow-anchor:none }
 input::placeholder, textarea::placeholder { color: var(--text-mute) }
 /* container 不再整塊捲動;改成 flex 欄,撐滿剩餘高度,內部分區固定/捲動 */
-.container { flex: 1 1 auto; min-height: 0; padding: 16px 22px 0; overflow: hidden; display: flex; flex-direction: column }
+.container { flex: 1 1 auto; min-height: 0; padding: 10px 14px 0; overflow: hidden; display: flex; flex-direction: column }
 #view-status { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0 }   /* app.js 設 display='' → 用這裡的 flex */
 .status-grid, .tabs-nav, .footer { flex: 0 0 auto }                                     /* 固定區:狀態 / 分頁 / 底欄永遠在 */
 .tab-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px }      /* 只有分頁內容會捲 */
-.footer { border-top: 1px solid var(--rule); margin-top: 10px; padding: 8px 0 12px }
+.footer { border-top: 1px solid var(--rule); margin-top: 6px; padding: 4px 0 6px; font-size: 12px }
+.footer .ui-icon { width: 16px; height: 16px }
 
 h2 { font-size: 18px; margin-bottom: 14px; color: var(--accent) }
 .hint { color: var(--text-dim); font-size: 13px; margin-bottom: 14px; line-height: 1.6 }
@@ -123,33 +127,17 @@ button.danger { background: transparent; color: var(--err); border: 1px solid rg
 .msg.ok  { background: rgba(130, 217, 107, 0.12); color: var(--ok); border: 1px solid rgba(130, 217, 107, 0.3) }
 .msg.err { background: rgba(255, 118, 118, 0.12); color: var(--err); border: 1px solid rgba(255, 118, 118, 0.3) }
 
-/* Status cards — 3 欄一列(省一整列高度),緊湊 padding */
-.status-grid {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px;
-}
-.status-card {
-  background: var(--panel); border: 1px solid var(--rule); border-radius: 12px;
-  padding: 12px 14px; min-width: 0; display: grid; align-items: center; align-content: start;
-  grid-template-columns: minmax(0, 1fr) auto; gap: 5px 6px;
-}
-.card-title { grid-column: 1; grid-row: 1; font-weight: 600; font-size: 14px }
-.status-card > button { grid-column: 2; grid-row: 1; padding: 3px 9px; font-size: 12px; margin: 0; white-space: nowrap }
-.card-pill { grid-column: 1 / -1; grid-row: 2; font-weight: 600; font-size: 13px; color: var(--text-mute) }
+/* 連線狀態:一行看完。連上就只留綠點,沒連上才出現按鈕;位址和時間在滑鼠提示裡 */
+.status-grid { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 2px 8px }
+.status-card { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; white-space: nowrap }
+.card-title { color: var(--text-dim) }
+.card-pill { color: var(--text-mute); font-weight: 600 }
 .card-pill.connected { color: var(--ok) }
 .card-pill.connecting { color: var(--warn) }
 .card-pill.error { color: var(--err) }
-.card-meta { grid-column: 1 / -1; grid-row: 3; color: var(--text-mute); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.status-card .hint-link { grid-column: 1 / -1 }
-.card-meta:empty { display: none }
-
-@media (max-width: 690px) {
-  .status-card { padding: 8px 10px; gap: 3px }
-  .card-title { grid-column: 1 / -1; font-size: 13px }
-  .card-pill { grid-column: 1; font-size: 12px }
-  .status-card > button { grid-row: 2; padding: 2px 6px }
-  .card-meta { font-size: 11px }
-  .card-pill { overflow-wrap: anywhere }
-}
+.card-meta { display: none }
+.status-card > button { display: none; margin: 0; padding: 0 7px; font-size: 11px; line-height: 18px }
+.status-card:has(.connecting, .error) > button { display: inline-block }
 
 /* Settings expand */
 .settings {
@@ -162,11 +150,11 @@ button.danger { background: transparent; color: var(--err); border: 1px solid rg
 .howto {
   background: var(--panel);
   border: 1px solid var(--rule);
-  border-radius: 14px;
-  padding: 18px;
-  margin-bottom: 10px;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 8px;
 }
-.howto-title { color: var(--text); font-weight: 650; font-size: 16px; margin-bottom: 10px }
+.howto-title { color: var(--text); font-weight: 650; font-size: 14px; margin-bottom: 8px }
 /* 教學區可折疊(設定完就收起來,不佔版面) */
 details.howto > summary { cursor: pointer; list-style: none; margin-bottom: 0 }
 details.howto > summary::-webkit-details-marker { display: none }
@@ -180,26 +168,15 @@ details.howto[open] > summary::after { content: ' ▾' }
 .howto-list code { background: var(--panel-2); padding: 1px 5px; border-radius: 3px; color: var(--accent); font-size: 11px }
 .howto-note { color: var(--text-mute); font-size: 13px; line-height: 1.65 }
 
-/* obs 卡片顯示警告時加強樣式 */
-.status-card.error-state {
-  border-color: rgba(255, 118, 118, 0.4);
-  background: var(--panel);
-}
-.status-card .hint-link {
-  color: var(--accent);
-  font-size: 11px;
-  cursor: pointer;
-  text-decoration: underline;
-  margin-top: 8px;
-  display: inline-block;
-}
+button.hint-link { background: none; color: var(--accent); text-decoration: underline; font-weight: 500 }
+button.hint-link:hover { background: none; color: #ffbd99 }
 
 /* 功能插圖獨立於按鈕文字，狀態切換時維持位置與尺寸。 */
 .ui-icon {
   width: 20px; height: 20px; object-fit: contain;
   margin-right: 5px; vertical-align: middle; pointer-events: none;
 }
-.tab-btn .ui-icon, .quick-toggle .ui-icon, .howto-title .ui-icon { width: 24px; height: 24px }
+.tab-btn .ui-icon, .quick-toggle .ui-icon, .howto-title .ui-icon { width: 18px; height: 18px }
 .card-pill:is(.connected, .connecting, .error)::before, #sq-status[data-queue-open]::before {
   content: ''; display: inline-block; width: 7px; height: 7px;
   border-radius: 50%; background: currentColor; margin-right: 5px; vertical-align: 1px;
@@ -209,26 +186,27 @@ details.howto[open] > summary::after { content: ' ▾' }
 #sq-status[data-queue-open="false"]::before { background: var(--err) }
 
 /* === Tabs === */
-.reply-head { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px }
+.reply-head { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px }
+.reply-head h2 { font-size:14px }
 .reply-head h2, .reply-head .ghost, .reply-head .hint { margin:0 }
 .reply-head .hint { margin-right:auto }
-.reply-head .ghost { width:auto; padding:7px 11px }
+.reply-head .hint { font-size:12px }
+.reply-head .ghost { width:auto; padding:3px 9px; font-size:12px }
 #reply-pin[aria-pressed="true"] { color:var(--accent); border-color:var(--accent) }
-#reply-history { line-height:1.55; color:var(--text-dim); font-size:14px; overflow-wrap:anywhere }
-#reply-history article { padding:12px; display:grid; grid-template-columns:68px 1fr; gap:8px; border-bottom:1px solid var(--line) }
-#reply-history article:first-child { border-radius:9px; background:var(--panel-2); border-left:3px solid var(--accent) }
-#reply-history time { font-size:13px; font-variant-numeric:tabular-nums }
+#reply-history { line-height:1.5; color:var(--text-dim); font-size:12px; overflow-wrap:anywhere }
+#reply-history article { padding:7px 10px; display:grid; grid-template-columns:52px 1fr; gap:8px; border-bottom:1px solid var(--line) }
+#reply-history article:first-child { border-radius:7px; background:var(--panel-2); border-left:3px solid var(--accent) }
+#reply-history time { font-size:11px; line-height:18px; color:var(--text-mute); font-variant-numeric:tabular-nums }
 #reply-history b { color:var(--accent); margin-right:10px }
-#reply-history p { font-size:16px; white-space:pre-wrap; color:var(--text); margin:4px 0 0 }
+#reply-history p { font-size:14px; white-space:pre-wrap; color:var(--text); margin:1px 0 0 }
 #combat-panel { margin:10px 0; padding:10px 12px; border:1px solid var(--line); border-radius:8px }
 #combat-panel .ghost { padding:6px 12px; width:auto }
 #combat-result:not(:empty) { color:var(--accent); overflow-wrap:anywhere; line-height:1.6 }
-@media (max-width:735px) { .tabs-nav .tab-btn { padding:8px 7px; font-size:12px } .tabs-nav .tab-btn .ui-icon { width:18px; height:18px } }
 .tabs-nav {
   flex-wrap:wrap;
   display: flex;
-  gap: 4px;
-  margin: 18px 0 0;
+  gap: 2px;
+  margin: 8px 0 0;
   border-bottom: 1px solid var(--rule);
 }
 .tab-btn {
@@ -236,9 +214,9 @@ details.howto[open] > summary::after { content: ' ▾' }
   color: var(--text-dim);
   border: 0;
   border-radius: 6px 6px 0 0;
-  padding: 9px 16px;
+  padding: 5px 11px;
   font: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   margin: 0;
@@ -253,26 +231,26 @@ details.howto[open] > summary::after { content: ' ▾' }
 }
 .tab-pane {
   display: none;
-  padding: 12px 0 4px;
+  padding: 8px 0 4px;
 }
 .tab-pane.active { display: block }
 /* 卡片型分頁:2 欄(窄了自動單欄),消滅長條捲動;grid gap 取代卡片 margin(!important 蓋掉行內 margin-top) */
 .tab-pane.cards.active {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 348px), 1fr));
-  gap: 10px; align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 8px; align-items: start;
 }
 .tab-pane.cards > .howto { margin: 0 !important }
 
 /* 直播開關:要一眼看出現在是開還是關,關閉時用警示色 */
-.live-controls { display: flex; flex: none; gap: 8px; margin: 10px 0 8px }
+.live-controls { display: flex; flex: none; gap: 6px; margin: 0 0 6px }
 .live-toggle {
-  display: grid; flex: 1; grid-template-columns: 1fr auto; align-items: center; text-align: left; gap: 2px 10px;
-  color: var(--text); background: var(--panel); border: 2px solid var(--rule); border-radius: 12px; padding: 10px 14px; margin: 0;
+  display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; text-align: left;
+  color: var(--text); background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 7px 11px; margin: 0;
 }
-.live-toggle span { font-size: 17px; font-weight: 700 }
-.live-toggle b { font-size: 14px; color: var(--text-mute); grid-row: 1 / span 2; grid-column: 2 }
-.live-toggle small { font-size: 12px; font-weight: 400; color: var(--text-dim) }
+.live-toggle span { font-size: 14px; font-weight: 700 }
+.live-toggle small { font-size: 11px; font-weight: 400; color: var(--text-mute); overflow: hidden; text-overflow: ellipsis }
+.live-toggle b { order: 1; margin-left: auto; font-size: 12px; color: var(--text-mute) }
 .live-toggle:not(:disabled):hover { background: var(--panel-2) }
 .live-toggle.on { background: #193633; border-color: #367367 }
 .live-toggle.on b { color: var(--ok) }
@@ -280,41 +258,53 @@ details.howto[open] > summary::after { content: ' ▾' }
 .live-toggle.off b { color: #ff8f9c }
 #lc-msg { flex: none; margin: 0 0 6px }
 #lc-msg:empty { display: none }
-#match-box { background: var(--panel-2); border-radius: 10px; padding: 10px 14px; margin-bottom: 14px }
-#match-live { margin-top: 3px; font-size: 15px }
-#match-live:empty::before { content: '選角時會認出雙方陣容'; color: var(--text-dim); font-size: 13px }
+#match-box { display: flex; gap: 10px; background: var(--panel-2); border-radius: 7px; padding: 6px 10px; margin-bottom: 8px; font-size: 13px }
+#match-box[hidden] { display: none }
+#match-box strong { flex: none; color: var(--text-dim); font-weight: 600 }
+#match-live:empty::before { content: '選角時會認出雙方陣容'; color: var(--text-mute) }
 
 /* 快速控制與分頁裡的開關使用相同狀態。 */
-.quick-actions { display: flex; flex: none; gap: 8px; margin: 4px 0 0 }
+.quick-actions { display: flex; flex: none; gap: 6px; margin: 0 }
 .quick-toggle {
   display: flex; flex: 1; align-items: center; justify-content: center;
   color: var(--text); background: var(--panel); border: 1px solid var(--rule);
-  border-radius: 10px; padding: 10px 6px; font-size: 14px; font-weight: 600; margin: 0;
+  border-radius: 8px; padding: 4px 6px; font-size: 12px; font-weight: 500; margin: 0; white-space: nowrap;
 }
 .quick-toggle:hover { background: var(--panel-2); border-color: var(--accent) }
-.quick-toggle b { margin-left: 9px; font-size: 12px; color: var(--text-mute) }
+.quick-toggle b { margin-left: 6px; font-size: 11px; color: var(--text-mute) }
 .quick-toggle.on { background: #193633; border-color: #367367 }
 .quick-toggle.on b { color: var(--ok) }
 .quick-toggle.action { border-color: var(--accent); color: var(--accent) }
 .quick-toggle.action:hover { background: #322c2b }
-.tab-pane.howto { padding: 18px; margin-top: 12px }
+.tab-pane.howto { padding: 10px 12px; margin-top: 8px }
 .tab-pane.howto > details.howto { background: var(--panel-2) }
-.tab-pane[data-tab="sing"] .howto > div .howto-title { font-size: 14px }
+.tab-pane[data-tab="sing"] .howto > div .howto-title { font-size: 13px }
 .tab-pane[data-tab="sing"] .hint { margin: 4px 0 8px }
 #vision-calibration { grid-column: 1 / -1 }
 #sq-list:empty { display: none }
 #singcoach-btn { width: 100% }
-@media (max-width: 680px) {
-  .quick-toggle { font-size: 13px; padding-block: 7px }
-  .quick-toggle b { margin-left: 5px }
-  .container { padding: 12px 14px 0 }
-  .tab-btn { flex: 1; padding-inline: 6px }
-  .howto { padding: 14px }
+/* 窄:圖示和快捷鍵說明先收掉,字不擠 */
+@media (max-width: 520px) {
+  .container { padding-inline: 10px }
+  .quick-toggle .ui-icon, .tab-btn .ui-icon, .live-toggle small { display: none }
+  .tab-btn { flex: 1; padding-inline: 4px }
+  .status-card:not(:has(.connected, .connecting, .error)) { display: none }   /* 沒在用的不佔位置 */
 }
-@media (max-height: 690px) {
-  .topbar { padding-block: 6px }
-  .tabs-nav { margin-top: 8px }
-  .footer { margin-top: 3px; padding-block: 4px }
+@media (max-width: 400px) {
+  .brand span, .version { display: none }
+  .live-toggle { padding-inline: 9px; gap: 4px }
+  .status-card > .hint-link { display: none !important }
+  .quick-actions { gap: 4px }
+  .quick-toggle { padding-inline: 2px; font-size: 11px }
+  .quick-toggle b { margin-left: 3px }
+}
+/* 矮:當成小控制台,留下連線、兩個開關和目前分頁 */
+@media (max-height: 460px) {
+  .quick-actions, .footer { display: none }
+  .topbar { padding-block: 3px }
+  .container { padding-top: 6px }
+  .status-grid { margin-bottom: 5px }
+  .tabs-nav { margin-top: 0 }
 }
 
 /* form row / col(設定表單格線) */

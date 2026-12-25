@@ -7,6 +7,7 @@
 const { app, BrowserWindow, globalShortcut, ipcMain, session, desktopCapturer, net, shell } = require('electron');
 const path = require('path');
 const settings = require('./lib/settings');
+const { clampZoom, nextZoom } = require('./lib/zoom');
 const { CloudClient } = require('./lib/cloudClient');
 const { LiveControls } = require('./lib/liveControls');
 const { NowPlayingWatcher } = require('./lib/nowPlayingWatcher');
@@ -45,12 +46,12 @@ function createWindow() {
   // 記住上次視窗大小/位置 → 下次開一樣大,不用每次自己拉大
   const saved = settings.get('windowBounds') || {};
   mainWindow = new BrowserWindow({
-    width: Number(saved.width) || 880,
-    height: Number(saved.height) || 940,
+    width: Number(saved.width) || 600,
+    height: Number(saved.height) || 720,
     x: Number.isInteger(saved.x) ? saved.x : undefined,
     y: Number.isInteger(saved.y) ? saved.y : undefined,
-    minWidth: 560,
-    minHeight: 600,
+    minWidth: 320,
+    minHeight: 240,
     title: 'CharaCast Desktop',
     icon: path.join(__dirname, '..', 'assets', process.platform === 'win32' ? 'characast.ico' : 'characast.png'),
     backgroundColor: '#0f0c14',
@@ -73,6 +74,8 @@ function createWindow() {
   };
   mainWindow.on('resize', saveBounds);
   mainWindow.on('move', saveBounds);
+  // 介面縮放:滾輪、鍵盤、右上角按鈕共用 changeZoom
+  mainWindow.webContents.on('did-finish-load', () => applyZoom(settings.get('uiZoom')));
   // 縱深防禦:UI 是本機檔,正常不會開新視窗或導航到外站。
   // 一律拒絕 window.open / target=_blank,並擋掉任何離開本機 UI 的 navigation。
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -82,7 +85,20 @@ function createWindow() {
   // mainWindow.webContents.openDevTools({ mode: 'detach' });
 }
 
+function applyZoom(value) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const zoom = clampZoom(value);
+  mainWindow.webContents.setZoomFactor(zoom / 100);
+  mainWindow.webContents.send('zoom', zoom);
+}
+function changeZoom(dir) {
+  const zoom = nextZoom(settings.get('uiZoom'), dir);
+  settings.set('uiZoom', zoom);
+  applyZoom(zoom);
+}
+
 // ======= IPC handlers =======
+ipcMain.on('zoom:change', (_e, dir) => changeZoom(dir));
 ipcMain.handle('app:version', () => app.getVersion());
 // 僅開啟指定的說明及配對頁，renderer 不能指定任意外部網址。
 ipcMain.handle('setup:open', async (event, page) => {
