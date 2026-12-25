@@ -55,6 +55,13 @@
       </div>
     </div>
 
+    <!-- 直播中最急的兩個開關:不管在哪個分頁都看得到 -->
+    <div class="live-controls" role="group" aria-label="直播開關">
+      <button type="button" id="lc-ai" class="live-toggle" disabled><span>AI 回應</span><b>等待連線</b><small>Ctrl + Shift + F9</small></button>
+      <button type="button" id="lc-voice" class="live-toggle" disabled><span>AI 語音</span><b>等待連線</b><small>Ctrl + Shift + F10</small></button>
+    </div>
+    <div id="lc-msg" class="hint" role="status"></div>
+
     <!-- 快速開關(控制中心):即時開關的功能集中在這,詳細設定仍在各分頁 -->
     <div class="quick-actions" role="group" aria-label="快速控制">
       <button type="button" id="qt-coachrec" class="quick-toggle action"><img class="ui-icon" src="../../assets/habit-icons/sing-record.webp" alt=""><span>歌唱陪練</span></button>
@@ -65,15 +72,16 @@
 
     <!-- Tabs:OBS / 進階 / 帳號 -->
     <div class="tabs-nav" role="group" aria-label="功能分頁">
-      <button class="tab-btn active" aria-current="page" data-tab="sing"><img class="ui-icon" src="../../assets/habit-icons/study-podcast.webp" alt="">唱歌</button>
-      <button class="tab-btn" data-tab="replies"><img class="ui-icon" src="../../assets/habit-icons/study-recall.webp" alt="">即時回覆</button>
+      <button class="tab-btn active" aria-current="page" data-tab="replies"><img class="ui-icon" src="../../assets/habit-icons/study-recall.webp" alt="">直播</button>
+      <button class="tab-btn" data-tab="sing"><img class="ui-icon" src="../../assets/habit-icons/study-podcast.webp" alt="">唱歌</button>
       <button class="tab-btn" data-tab="vts"><img class="ui-icon" src="../../assets/habit-icons/cast-host.webp" alt="">VTuber</button>
       <button class="tab-btn" data-tab="advanced"><img class="ui-icon" src="../../assets/habit-icons/cast-controls.webp" alt="">進階</button>
       <button class="tab-btn" data-tab="account"><img class="ui-icon" src="../../assets/habit-icons/cast-settings.webp" alt="">設定</button>
     </div>
 
     <div class="tab-scroll">
-    <div class="tab-pane howto" data-tab="replies">
+    <div class="tab-pane howto active" data-tab="replies">
+      <div id="match-box" hidden><strong>這一局</strong><div id="match-live" aria-live="polite"></div></div>
       <div class="reply-head">
         <h2>即時回覆</h2>
         <span id="reply-status" class="hint">等待連線</span>
@@ -83,7 +91,7 @@
       <div id="reply-history" role="log" aria-label="最近的角色回覆">還沒有回覆</div>
     </div>
     <!-- Tab: 唱歌(每天會用的:點唱 + 歌唱陪練 + 麥克風 + 共鳴)-->
-    <div class="tab-pane cards active" data-tab="sing">
+    <div class="tab-pane cards" data-tab="sing">
       <!-- 🎵 點唱歌單:觀眾點的歌(desktopToken 控制,同後台 /me/songqueue)-->
       <div class="howto">
         <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/fun-album.webp" alt="">點唱歌單</div>
@@ -217,9 +225,9 @@
 
       <!-- 🔊 AI 語音(TTS 總開關)-->
       <div class="howto" style="margin-top:18px">
-        <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/sing-messa.webp" alt="">AI 語音</div>
-        <details class="note"><summary>說明</summary><p class="howto-note" style="margin:4px 0 8px">AI 講話 / 唸 TTS 的總開關,也帶動 VTuber 嘴型<br>首次要點一下畫面才解鎖</p></details>
-        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:13px;color:var(--text-dim)"><input id="tts-toggle" type="checkbox" style="width:auto;margin:0"> 讓 AI 出聲</label>
+        <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/sing-messa.webp" alt="">備用語音</div>
+        <details class="note"><summary>說明</summary><p class="howto-note" style="margin:4px 0 8px">雲端語音用不了時，改用 Windows 內建的聲音唸<br>要讓 AI 不出聲，請按上方的「AI 語音」<br>首次要點一下畫面才解鎖</p></details>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:13px;color:var(--text-dim)"><input id="tts-toggle" type="checkbox" style="width:auto;margin:0"> 使用備用語音</label>
         <div style="display:flex;align-items:center;gap:10px;margin-top:10px">
           <button class="ghost" id="tts-test" style="margin:0">測試播放</button>
           <span class="hint" id="tts-status" style="margin:0">—</span>
@@ -374,7 +382,6 @@
             </div>
             <div id="score-info" class="hint" style="margin-top:6px"></div>
             <div id="score-live" aria-live="polite" style="font-size:13px;margin-top:5px"></div>
-            <div id="match-live" aria-live="polite" style="font-size:13px;margin-top:5px"></div>
           </div>
           <details class="note" id="scene-optional"><summary>自訂場景（選填）</summary>
           <p class="hint">選角、商店或結算畫面各存一張即可開始比對。對戰時優先讀取計分板。</p>

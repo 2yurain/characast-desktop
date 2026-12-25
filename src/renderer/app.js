@@ -65,6 +65,27 @@ $('reply-pin').onclick = () => {
   $('reply-pin').textContent = pin ? '取消置頂' : '視窗置頂';
 };
 
+// ============== 直播開關(AI 回應 / AI 語音)==============
+// 狀態以雲端為準:按下去先顯示切換中,收到確認才變,網頁後台那邊按了這裡也會跟著變。
+function drawControls(view) {
+  const { state, pending, failed, hotkeys = {} } = view || {};
+  for (const key of ['ai', 'voice']) {
+    const b = $('lc-' + key);
+    const textOnly = key === 'voice' && state?.voiceMode === 'off';
+    const on = Boolean(state?.[key]) && !textOnly;
+    b.disabled = !state || Boolean(pending) || textOnly;
+    b.classList.toggle('on', on);
+    b.classList.toggle('off', Boolean(state) && !on && !textOnly);
+    b.setAttribute('aria-pressed', String(on));
+    b.querySelector('b').textContent = !state ? '等待連線' : pending === key ? '切換中' : textOnly ? '僅文字' : on ? '開啟中' : '已關閉';
+    b.querySelector('small').hidden = hotkeys[key] === false;
+  }
+  $('lc-msg').textContent = failed ? '沒有切換成功，請再按一次' : '';
+}
+for (const key of ['ai', 'voice']) $('lc-' + key).onclick = () => window.characast.toggleControl(key);
+window.characast.onControls?.(drawControls);
+window.characast.getControls?.().then(drawControls);
+
 // ============== View 切換 ==============
 function showPairingIfNeeded(status) {
   const rejected = status.cloud.pairingRejected;
@@ -717,7 +738,16 @@ function playAudio({ audioBase64, mime }) {
   }
 }
 
+// 雲端關掉 AI 語音:正在講的這句立刻停
+function stopSpeaking() {
+  try { _ttsAudio?.pause(); } catch {}
+  _ttsAudio = null;
+  try { window.speechSynthesis.cancel(); } catch {}
+  stopWebMouth();
+}
+
 window.characast.onTts((msg) => {
+  if (msg.type === 'tts.stop') { stopSpeaking(); return; }
   if (msg.combat && (!combatActive || !micReporter.quiet() || _sttSpeaking)) return;
   if (msg.type === 'tts.audio') {
     ttsLog('info', '收到 tts.audio(Azure mp3)');
@@ -2185,6 +2215,7 @@ function parseOcr(raw) {
 let _match = arenaDraft.createMatch(), _matchHeroes = [], _matchWorker = null, _matchBusy = 0, _matchSeq = 0;
 function setMatchHeroes(list) {
   _matchHeroes = Array.isArray(list) ? list.filter((n) => typeof n === 'string' && n).slice(0, 300) : [];
+  $('match-box').hidden = !_matchHeroes.length;
   if (!_matchHeroes.length) $('match-live').textContent = '';
 }
 function onMatchScan({ data }) {

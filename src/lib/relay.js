@@ -87,6 +87,9 @@ class Relay {
           : `"${(msg.text || '').slice(0, 60)}"`;
         this.onLog({ level: 'info', msg: `relay ← cloud: ${msg.type} ${detail}` });
         this.onTts?.(msg);
+      } else if (msg.type === 'tts.stop') {
+        this.onLog({ level: 'info', msg: 'relay ← cloud: AI 語音已關，停止播放' });
+        this.onTts?.(msg);
       } else if (msg.type === 'vts.expression') {
         // 叛變(rebel)/ 平叛(neutral)→ 觸發對應 VTS 表情
         this.onVtsExpression?.(msg.emotion);

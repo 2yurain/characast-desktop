@@ -37,6 +37,10 @@ contextBridge.exposeInMainWorld('characast', {
   sendActivity: (speaking) => ipcRenderer.send('streamer:activity', speaking),
   setCombat: (enabled) => ipcRenderer.invoke('combat:settings', enabled),
   previewCombat: () => ipcRenderer.invoke('combat:settings', 'preview'),
+  // 直播開關(AI 回應 / AI 語音)
+  getControls: () => ipcRenderer.invoke('controls:get'),
+  toggleControl: (key) => ipcRenderer.send('controls:toggle', key),
+  onControls: (cb) => ipcRenderer.on('controls:update', (_e, view) => cb(view)),
   pinReplies: (pin) => ipcRenderer.send('replies:pin', pin),
   requestReplies: () => ipcRenderer.send('replies:request'),
   onReplies: (cb) => ipcRenderer.on('replies:update', (_e, msg) => cb(msg)),

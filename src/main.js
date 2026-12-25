@@ -4,10 +4,11 @@
 // 啟動視窗,管理 OBS + Cloud 兩條 WebSocket,IPC 跟 renderer 溝通。
 // =====================================================
 
-const { app, BrowserWindow, ipcMain, session, desktopCapturer, net, shell } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, session, desktopCapturer, net, shell } = require('electron');
 const path = require('path');
 const settings = require('./lib/settings');
 const { CloudClient } = require('./lib/cloudClient');
+const { LiveControls } = require('./lib/liveControls');
 const { NowPlayingWatcher } = require('./lib/nowPlayingWatcher');
 const { ObsClient } = require('./lib/obsClient');
 const { VtsClient } = require('./lib/vtsClient');
@@ -16,6 +17,7 @@ const { autoUpdater } = require('electron-updater');
 
 // 全域單例
 const cloud = new CloudClient();
+const controls = new LiveControls(cloud);
 const obs = new ObsClient();
 const vts = new VtsClient();
 const npWatcher = new NowPlayingWatcher();
@@ -274,6 +276,22 @@ ipcMain.handle('combat:settings', async (_e, action) => {
     cloud.send({ type: 'combat.settings', ...(action === 'preview' ? { preview: true } : { enabled: action }) });
   });
 });
+
+// 直播開關:按鈕和全域快捷鍵都走 controls.toggle,狀態以雲端回報為準
+const HOTKEYS = { ai: 'Control+Shift+F9', voice: 'Control+Shift+F10' };
+const hotkeyReady = {};
+const controlsView = () => ({ ...controls.view(), hotkeys: hotkeyReady });
+controls.on('change', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('controls:update', controlsView());
+});
+ipcMain.handle('controls:get', controlsView);
+ipcMain.on('controls:toggle', (_e, key) => controls.toggle(key));
+function registerHotkeys() {
+  for (const [key, combo] of Object.entries(HOTKEYS)) {
+    hotkeyReady[key] = globalShortcut.register(combo, () => controls.toggle(key));
+    if (!hotkeyReady[key]) pushLog({ level: 'warn', msg: `快捷鍵 ${combo} 被其他程式占用，請改用畫面上的按鈕` });
+  }
+}
 
 ipcMain.on('replies:pin', (_e, pin) => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setAlwaysOnTop(pin === true);
@@ -679,6 +697,7 @@ app.whenReady().then(() => {
   });
   if (settings.get('nowPlaying') === true) npWatcher.start();
 
+  registerHotkeys();
   createWindow();
 
   // 開機自動嘗試連線
@@ -705,6 +724,7 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
+app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('before-quit', () => {
   npWatcher.stop();
   try { cloud.disconnect(); } catch {}
