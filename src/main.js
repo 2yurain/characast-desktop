@@ -471,6 +471,8 @@ ipcMain.on('streamer:scoreboard', (_e, scores) => {
 });
 
 // 傳說對決這局的陣容、開打與勝敗。只有英雄名和短文字,沒有畫面
+// 主播喊出聲:只送「有喊」這件事,不送聲音和內容
+ipcMain.on('streamer:reaction', () => { if (cloud.isConnected() && settings.get('stt')?.enabled !== false) cloud.send({ type: 'streamer.reaction' }); });
 ipcMain.on('streamer:match', (_e, event) => {
   if (!event || !cloud.isConnected() || settings.get('vision')?.enabled === false) return;
   cloud.send({ type: 'streamer.match', event });

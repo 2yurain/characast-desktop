@@ -44,7 +44,7 @@ function drawReplies() {
     name.textContent = r.name;
     const text = document.createElement('p');
     text.textContent = r.text;
-    body.append(name, r.replyTo ? '回覆 ' + r.replyTo : r.kind === 'combat' ? '戰況' : r.kind === 'clip' ? '剪輯' : '', text);
+    body.append(name, r.replyTo ? '回覆 ' + r.replyTo : r.kind === 'combat' ? '戰況' : r.kind === 'moment' ? '精彩時刻' : r.kind === 'clip' ? '剪輯' : '', text);
     line.append(time, body);
     box.append(line);
   }
@@ -1397,7 +1397,7 @@ function combatHint() {
   $('combat-preview').disabled = combatBusy || !ready;
   $('combat-hint').textContent = combatActive && !ready
     ? '等待聽覺、視覺與麥克風就緒。'
-    : '每次間隔 90～120 秒，等你說完再接話。試跑只顯示在這裡。';
+    : '平常等你說完再接話，三殺、逆轉會當場喊。試跑只顯示在這裡';
 }
 async function changeCombat(preview) {
   if (combatBusy) return;
@@ -1483,7 +1483,7 @@ async function startStt(tier) {
       const track = _sttStream?.getAudioTracks()[0];
       const monitoring = combatActive && _visLocalOn && _visTier && _sttLocalOn && track?.readyState === 'live' && !track.muted && track.enabled;
       micReporter.note(monitoring ? (_sttSpeaking || rms > VAD_ON_RMS) : null);
-      momentNoteLevel(rms, _sttSpeaking);   // 聲音觸發畫面判讀:突然大聲偵測(沒開就 no-op)
+      momentNoteLevel(rms, _sttSpeaking);   // 聲音觸發畫面判讀:突然大聲偵測
 
       if (!_sttSpeaking) {
         // 還沒開口:滾動保留少量 pre-roll;音量一過門檻就進入「說話中」
@@ -1627,6 +1627,13 @@ async function momentShot() {
     while (_momFrames.length && now - _momFrames[0].at > MOMENT_KEEP_MS) _momFrames.shift();
   } catch { /* 截不到就等下一張 */ } finally { _momShotBusy = false; }
 }
+// 主播喊出聲 → 通知雲端(精彩時刻用,只是一個訊號)。連續喊 10 秒內只送一次
+let _reactionAt = 0;
+function noteReaction() {
+  if (Date.now() - _reactionAt < 10_000) return;
+  _reactionAt = Date.now();
+  window.characast.sendReaction();
+}
 // t0 = 反應的時間點;等反應後那張存進來再送
 function triggerMoment(reason, speech, t0) {
   if (!_momOn) return;
@@ -1652,19 +1659,19 @@ function triggerMoment(reason, speech, t0) {
 }
 // 麥克風每一框呼叫:講話時學平常音量;突然遠超平常 → 記下「大聲」時間點,等這句辨識完一起送(帶上講了什麼)
 function momentNoteLevel(rms, speaking) {
-  if (!_momOn) return;
   if (speaking && rms > VAD_ON_RMS && rms < MOMENT_LOUD_MIN) _momSpeechRms = _momSpeechRms * 0.98 + rms * 0.02;
   if (_momLoudAt || rms < Math.max(MOMENT_LOUD_MIN, _momSpeechRms * MOMENT_LOUD_MULT)) return;
   _momLoudAt = Date.now();
+  noteReaction();
   // 保險:6 秒內沒等到辨識結果(辨識忙 / 只是尖叫沒字)→ 不帶文字直接送
   _momLoudTimer = setTimeout(() => { if (_momLoudAt) { const t = _momLoudAt; _momLoudAt = 0; triggerMoment('loud', '', t); } }, 6000);
 }
 // 一句話辨識完:有大聲標記 或 講到反應詞 → 觸發
 function momentFromSpeech(text, uttStart, uttEnd) {
-  if (!_momOn) return;
   const loud = _momLoudAt && _momLoudAt >= uttStart - 500 && _momLoudAt <= uttEnd + 250;
   const hit = MOMENT_WORDS.test(text);
   if (!loud && !hit) return;
+  if (hit) noteReaction();
   let t0 = Math.max(uttStart, uttEnd - 3000);   // 長句子 → 只對準句尾前 3 秒
   if (loud) { t0 = _momLoudAt; _momLoudAt = 0; if (_momLoudTimer) { clearTimeout(_momLoudTimer); _momLoudTimer = null; } }
   triggerMoment(loud ? 'loud' : 'speech', String(text).slice(0, 40), t0);
