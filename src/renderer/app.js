@@ -1400,7 +1400,7 @@ function combatHint() {
   $('combat-preview').disabled = combatBusy || !ready;
   $('combat-hint').textContent = combatActive && !ready
     ? '等待聽覺、視覺與麥克風就緒。'
-    : '平常等你說完再接話，三殺、逆轉會當場喊。試跑只顯示在這裡';
+    : '輕陪伴：你說話時先安靜，重要戰況至少間隔 3 分鐘才接。試跑只顯示在這裡';
 }
 async function changeCombat(preview) {
   if (combatBusy) return;
