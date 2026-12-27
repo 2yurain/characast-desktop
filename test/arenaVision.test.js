@@ -80,3 +80,25 @@ test('大幅跳分需連續兩次確認，正常加分不必多等一輪', () =>
   assert.deepEqual(next(board(18, 12), 12000), board(18, 12));
   assert.deepEqual(next(board(19, 12, 2), 15000), board(19, 12, 2));
 });
+
+test('血條估計只在已定位的遊戲中央找到確切矩形，草叢與多人不猜', () => {
+  const {inspectPlayerHealth}=require('../src/renderer/arenaVision');
+  const width=1024,height=480,data=new Uint8ClampedArray(width*height*4);
+  for(let i=0;i<data.length;i+=4){data[i]=100;data[i+1]=140;data[i+2]=100;data[i+3]=255;}
+  const image={width,height,data};
+  const rect={x:0,y:0,w:1,h:1};
+  function draw(x0,y0,w,fill){
+    for(let y=y0-5;y<=y0+5;y++)for(let x=x0-2;x<=x0+w;x++){
+      const i=(y*width+x)*4;
+      const g = y>y0-4&&y<y0+4&&x>=x0&&x<x0+fill;
+      data[i]=g?65:30;data[i+1]=g?210:30;data[i+2]=g?55:30;
+    }
+  }
+  assert.equal(inspectPlayerHealth(image,rect),null);
+  draw(472,190,81,35);
+  const hp=inspectPlayerHealth(image,rect);
+  console.log('candidate health:',hp);
+  assert.ok(hp!=null&&hp>.30&&hp<.55);
+  draw(472,240,81,60);
+  assert.equal(inspectPlayerHealth(image,rect),null);
+});

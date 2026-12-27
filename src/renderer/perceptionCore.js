@@ -49,6 +49,63 @@ const perceptionCore = (() => {
       && cfg?.visionEnabled && cfg?.sttEnabled && cfg?.momentsEnabled);
   }
 
+  // 這是額外的「沒有主播語音也可送畫面」同意；舊版同意不能推定成已同意。
+  function canSendGameplayMoments(cfg, local, game) {
+    return canSendMoments(cfg, local) && local.allowGameplayPictures === true
+      && cfg.gameplayMomentsSupported === true && isArena(game);
+  }
+
+  // 一張較早的脈絡、兩張事件前、末張結果；最多四張，避免固定間隔大量上傳。
+  function selectMomentFrames(frames, t0) {
+    const candidates = frames.filter(f => f.at >= t0 - 25_000 && f.at <= t0 + 1800)
+      .sort((a,b) => a.at - b.at);
+    const recent = candidates.filter(f => f.at >= t0 - 6500);
+    if (recent.length < 2) return [];
+    const pick = (list, at) => list.reduce((a,b) => Math.abs(a.at-at) <= Math.abs(b.at-at) ? a : b);
+    return [...new Set([
+      pick(candidates, t0-20_000), pick(candidates, t0-10_000),
+      pick(recent, t0-3000), recent.at(-1)
+    ])].sort((a,b)=>a.at-b.at);
+  }
+
+  // 本地低成本候選，不是判定高光。分數沒有個人變化時只接受可信的掉血再恢復。
+  // 讀不到、陣亡、換局或樣本不連續就放棄；交由雲端看前後畫面決定 NONE 或接話。
+  function createArenaMomentTracker() {
+    let prev = null, history = [], wound = null;
+    function reset() { prev = null; history = []; wound = null; }
+    function observe(board, hp, now) {
+      const keys = ['人頭-我','人頭-敵','K','D','A'];
+      const complete = board && keys.every(k=>Number.isInteger(board[k]));
+      if (!complete) { reset(); return false; }
+      if (prev && (now-prev.at > 8000 || keys.some(k=>board[k]<prev.board[k]))) reset();
+      const death = prev && board.D > prev.board.D;
+      if (death) { reset(); prev={board,at:now}; return false; }
+      const start = history.find(x=>now-x.at<=9000);
+      const burst = start && board['人頭-我']-start.board['人頭-我'] >= 2
+        && (board.K-start.board.K + board.A-start.board.A >= 2);
+      const valid = Number.isFinite(hp) && hp >= 0 && hp <= 1;
+      history = history.filter(x=>now-x.at<=24000);
+      if (!valid) {
+        if (wound && now-wound.lastSeen>8000) wound=null;
+      } else {
+        if (wound && (now-wound.at>22000 || now-wound.lastSeen>8000)) wound=null;
+        const recent = history.filter(x=>now-x.at<=9000 && x.hp!=null);
+        const peak = recent.length ? Math.max(...recent.map(x=>x.hp)) : hp;
+        if (!wound && peak-hp >= .30 && hp <= .50) wound={low:hp,at:now,lastSeen:now,k:board.K};
+        else if (wound) {
+          wound.low=Math.min(wound.low,hp); wound.lastSeen=now;
+          if ((now-wound.at>=2500 && hp-wound.low>=.16) || board.K>wound.k) {
+            reset(); prev={board,at:now}; history.push({board,at:now,hp}); return true;
+          }
+        }
+      }
+      history.push({board,at:now,hp:valid?hp:null}); prev={board,at:now};
+      if (burst) { reset(); prev={board,at:now}; history.push({board,at:now,hp:valid?hp:null}); return true; }
+      return false;
+    }
+    return {observe, reset};
+  }
+
   const scoreLabels = ['人頭-我', '人頭-敵', 'K', 'D', 'A'];
   const isArena = name => /^(?:(?:garena|傳說對決)\s*)?(?:arena of valor|aov|傳說對決)$/i.test(String(name || '').normalize('NFKC').trim());
 
@@ -121,7 +178,7 @@ const perceptionCore = (() => {
   }
 
   return { createMicReporter, createSpeechQueue, matchScene, canSendMoments, gameKey, isArena, fitScoreboard,
-    usesScoreboard, readScoreboard, scoreLabels, arenaScene };
+    usesScoreboard, readScoreboard, scoreLabels, arenaScene, canSendGameplayMoments, selectMomentFrames, createArenaMomentTracker };
 })();
 
 if (typeof module !== 'undefined') module.exports = perceptionCore;
