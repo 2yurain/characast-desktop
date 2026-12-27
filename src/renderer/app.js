@@ -314,6 +314,9 @@ async function fillSettingsForm() {
   // 🖼️ 啟用 AI 視覺:還原桌面端開關(無設定 → 預設開)+ 載入 Layer 2 校準檔
   _visLocalOn = s.vision ? Boolean(s.vision.enabled) : true;
   _allowPictures = s.vision?.allowPictures === true;
+  _allowGameplayPictures = s.vision?.allowGameplayPictures === true;
+  $('gameplay-moments-enabled').checked = _allowGameplayPictures && _allowPictures;
+  $('gameplay-moments-enabled').disabled = !_allowPictures;
   $('moments-enabled').checked = _allowPictures;
   if ($('vision-enabled')) $('vision-enabled').checked = _visLocalOn;
   paintQuick('qt-vision', _visLocalOn);
@@ -1581,12 +1584,11 @@ function stopStt() {
 
 // ============== 🎯 聲音觸發的畫面判讀(Vision moments)==============
 // 定時截圖抓不到重點:遊戲事件幾秒就過,截到的常是「之後」。改成主播一有反應才看:
-//   平常:本機記憶體只留最近 16 秒的低解析度畫面(每 1.5 秒一張),不上傳
+//   平常:本機記憶體只留最近 28 秒的低解析度畫面(每 1.5 秒一張),不上傳
 //   觸發:主播喊「靠」「好耶」「我死了」… 或突然很大聲 → 送反應前後 4 張給雲端 AI 看「剛剛發生什麼」
 // 需要:後台「看得到畫面」+ 這台 AI 視覺開 + 雲端旗標(momentsEnabled);觸發要靠 AI 聽覺的麥。
 const MOMENT_FRAME_MS = 1500;      // 多久存一張
-const MOMENT_KEEP_MS = 16_000;     // 暫存多久
-const MOMENT_BEFORE_MS = 5000;     // 取反應前多久的畫面(事件通常發生在喊出來之前)
+const MOMENT_KEEP_MS = 28_000;     // 暫存多久
 const MOMENT_AFTER_MS = 1000;      // 跟反應後多久
 const MOMENT_COOLDOWN_MS = 40_000; // 兩次觸發至少隔多久(雲端另有 30 秒冷卻)
 const MOMENT_WORDS = /靠|幹|哇|好耶|漂亮|死了|完了|救命|天啊|不會吧|怎麼可能|雙殺|三殺|四殺|五殺|超神|團滅|快跑|好險|差一點|可惡|笑死|翻盤|nice|gg/i;
@@ -1602,7 +1604,7 @@ function startMoments() {
   if (_momOn) return;
   _momOn = true; _momFrames = []; _momLoudAt = 0;
   _momTimer = setInterval(momentShot, MOMENT_FRAME_MS);
-  appendLog({ level: 'info', msg: '🎯 聲音觸發畫面判讀:已啟用(本機暫存最近 16 秒畫面,有反應才送)' });
+  appendLog({ level: 'info', msg: '🎯 聲音觸發畫面判讀:已啟用(本機暫存最近 28 秒畫面,有觸發才送)' });
 }
 function stopMoments() {
   if (!_momOn) return;
@@ -1613,6 +1615,7 @@ function stopMoments() {
   if (_momTimer) { clearInterval(_momTimer); _momTimer = null; }
   if (_momLoudTimer) { clearTimeout(_momLoudTimer); _momLoudTimer = null; }
   _momFrames = []; _momLoudAt = 0;
+  _arenaMomentTracker.reset();
   appendLog({ level: 'info', msg: '🎯 聲音觸發畫面判讀:已停止(暫存畫面已清空)' });
 }
 async function momentShot() {
@@ -1642,19 +1645,18 @@ function triggerMoment(reason, speech, t0) {
   _momLastSent = now;
   const epoch = _momEpoch;
   _momSendTimer = setTimeout(() => {
-    if (!_momOn || !_allowPictures || epoch !== _momEpoch) return;
-    const win = _momFrames.filter((f) => f.at >= t0 - MOMENT_BEFORE_MS && f.at <= t0 + MOMENT_AFTER_MS + 800);
-    if (win.length < 2) {
+    if (!_momOn || !_allowPictures || epoch !== _momEpoch || (reason === 'gameplay' && !_gameplayMomentsReady)) return;
+    const pick = perceptionCore.selectMomentFrames(_momFrames, t0);
+    if (pick.length < 2) {
       _momLastSent = 0;   // 沒送出去 → 不佔冷卻
       appendLog({ level: 'warn', msg: '🎯 聲音觸發:暫存畫面不夠(OBS 沒連上?)' });
       return;
     }
-    const pick = win.length <= 4 ? win : [0, 1, 2, 3].map((i) => win[Math.round((i * (win.length - 1)) / 3)]);
     window.characast.sendVisionMoment({
       reason, speech,
       frames: pick.map((f) => ({ t: Math.round((f.at - t0) / 100) / 10, img: f.img })),
     });
-    appendLog({ level: 'info', msg: `🎯 聲音觸發(${reason === 'loud' ? '突然大聲' : `「${speech}」`})→ 送 ${pick.length} 張畫面給 AI 看` });
+    appendLog({ level: 'info', msg: `🎯 ${reason === 'gameplay' ? '遊戲候選' : '聲音反應'}→ 送 ${pick.length} 張畫面給 AI 複核` });
   }, Math.max(0, t0 + MOMENT_AFTER_MS + 300 - now));
 }
 // 麥克風每一框呼叫:講話時學平常音量;突然遠超平常 → 記下「大聲」時間點,等這句辨識完一起送(帶上講了什麼)
@@ -1742,6 +1744,12 @@ async function syncPerception(refresh) {
   $('moments-row').style.display = visAvail && cfg.momentsEnabled ? '' : 'none';
   $('moments-row').hidden = !visAvail || !cfg.momentsEnabled;
   const momWant = perceptionCore.canSendMoments(cfg, { allowPictures: _allowPictures, vision: _visLocalOn, speech: _sttLocalOn });
+  _gameplayMomentsReady = perceptionCore.canSendGameplayMoments(cfg, { allowPictures: _allowPictures,
+    allowGameplayPictures: _allowGameplayPictures, vision: _visLocalOn, speech: _sttLocalOn }, effectiveGame());
+  $('gameplay-moments-row').hidden = !cfg.gameplayMomentsSupported || !perceptionCore.isArena(effectiveGame());
+  $('gameplay-moments-row').style.display = $('gameplay-moments-row').hidden ? 'none' : '';
+  $('gameplay-moments-enabled').disabled = !_allowPictures;
+  if (!_gameplayMomentsReady) _arenaMomentTracker.reset();
   if (momWant && _sttTier) startMoments();
   else stopMoments();
 }
@@ -1784,7 +1792,8 @@ const VIS_MATCH_MIN = 0.86;
 let _visEpoch = 0, _visLastSent = 0, _visHot = '';
 let _visTier = null, _visClassifier = null, _visStarting = false;
 let _visTimer = null, _visBusy = false, _visLastHash = null, _visLastLabel = '', _visCanvas = null;
-let _visLocalOn = true, _allowPictures = false;
+let _visLocalOn = true, _allowPictures = false, _allowGameplayPictures = false, _gameplayMomentsReady = false;
+let _arenaMomentTracker = perceptionCore.createArenaMomentTracker();
 // Layer 2(每款遊戲校準,少樣本 CLIP 原型,本地存)
 let _visEmbedder = null, _visEmbedderLoading = null, _visProfiles = {}, _currentGame = '', _manualGame = '';
 // 框選區偵測:每款遊戲一組 zones,兩種偵測法。
@@ -1815,6 +1824,9 @@ function resetHud() {
   _arenaRegion = null;
   _arenaCanvas = null;
   _arenaTracker = arenaVision.createTracker();
+  _arenaMomentTracker.reset();
+  // 改校準或換遊戲時，不能把舊遊戲畫面混進下一個候選。
+  if (_momOn) { _momEpoch++; clearTimeout(_momSendTimer); _momSendTimer = null; _momFrames = []; }
   if (_scoreValue) window.characast.sendScoreboard(null);
   _scoreSeen = 0; _scoreSent = 0; _scoreValue = '';
   _zoneState = {}; _ocrLastText = {}; _ocrHist = {};
@@ -1998,7 +2010,21 @@ function stopVision() {
 // 啟用 AI 視覺:開關單一入口(分頁勾選 + 快速開關都走這)
 $('moments-enabled').addEventListener('change', e => {
   _allowPictures = e.target.checked;
-  if (!_allowPictures) stopMoments();
+  if (!_allowPictures) {
+    _allowGameplayPictures = false;
+    _gameplayMomentsReady = false;
+    $('gameplay-moments-enabled').checked = false;
+    stopMoments();
+  }
+  setVisLocalOn(_visLocalOn);
+});
+
+$('gameplay-moments-enabled').addEventListener('change', e => {
+  _allowGameplayPictures = _allowPictures && e.target.checked;
+  e.target.checked = _allowGameplayPictures;
+  _gameplayMomentsReady = false;
+  _arenaMomentTracker.reset();
+  if (!_allowGameplayPictures) stopMoments(); // 取消待送候選與暫存；聲音路徑稍後按既有同意復原
   setVisLocalOn(_visLocalOn);
 });
 
@@ -2006,7 +2032,7 @@ function setVisLocalOn(on) {
   _visLocalOn = on;
   if ($('vision-enabled')) $('vision-enabled').checked = on;
   paintQuick('qt-vision', on);
-  window.characast.setSettings({ vision: { enabled: on, allowPictures: _allowPictures } });
+  window.characast.setSettings({ vision: { enabled: on, allowPictures: _allowPictures, allowGameplayPictures: _allowGameplayPictures } });
   if (!on) stopMoments();   // 關視覺 → 立刻停暫存 + 清空畫面(不等下次同步)
   if (!on && (_visTier || _visStarting)) { stopVision(); setVisHint('已關閉 — 打開開關啟用 AI 視覺'); }
   else syncPerception();
@@ -2302,6 +2328,7 @@ function scanMatch(frame) {
 
 function clearArenaReading() {
   _arenaTracker(null, Date.now());
+  _arenaMomentTracker.reset();
   publishScores(null, true);
   $('score-live').textContent = '等待 OBS 畫面';
 }
@@ -2314,10 +2341,17 @@ function scanArena(frame) {
   }
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(frame, 0, 0);
-  const result = arenaVision.inspect(ctx.getImageData(0, 0, c.width, c.height));
+  const image = ctx.getImageData(0, 0, c.width, c.height);
+  const result = arenaVision.inspect(image);
   if (result) _arenaRegion = { rect: result.rect, at: Date.now() };
   const board = result && perceptionCore.readScoreboard(result.values);
-  publishScores(_arenaTracker(board, Date.now()), true);
+  const now = Date.now();
+  const confirmed = _arenaTracker(board, now);
+  publishScores(confirmed, true);
+  if (_gameplayMomentsReady && _momOn && _allowGameplayPictures && result && confirmed) {
+    const hp = arenaVision.inspectPlayerHealth(image, result.rect);
+    if (_arenaMomentTracker.observe(confirmed, hp, now)) triggerMoment('gameplay', '', now);
+  } else _arenaMomentTracker.reset();
   if (!_scoreValue) {
     $('score-live').textContent = result ? '已定位遊戲區，等待確認比分' : '等待計分板';
   }

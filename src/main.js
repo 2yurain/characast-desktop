@@ -224,7 +224,7 @@ ipcMain.handle('settings:set', (_e, patch) => {
       // vision:本地看畫面的「桌面端開關」(跟後台 AI 感知是 AND 關係)
       if (k === 'vision') {
         const src = (v && typeof v === 'object') ? v : {};
-        settings.set('vision', { enabled: Boolean(src.enabled), allowPictures: src.allowPictures === true });
+        settings.set('vision', { enabled: Boolean(src.enabled), allowPictures: src.allowPictures === true, allowGameplayPictures: src.allowGameplayPictures === true });
         continue;
       }
       // visionProfiles:Vision Layer 2 每款遊戲的校準向量(本地存)
@@ -483,6 +483,7 @@ ipcMain.on('streamer:match', (_e, event) => {
 ipcMain.on('streamer:moment', (_e, payload) => {
   const vision = settings.get('vision');
   if (!payload || !cloud.isConnected() || !vision?.enabled || !vision.allowPictures || settings.get('stt')?.enabled === false) return;
+  if (payload.reason === 'gameplay' && !vision.allowGameplayPictures) return;
   const frames = (Array.isArray(payload.frames) ? payload.frames : [])
     .filter((f) => typeof f?.img === 'string' && f.img.startsWith('data:image/jpeg;base64,') && f.img.length <= 600_000)
     .slice(0, 4)
@@ -490,7 +491,7 @@ ipcMain.on('streamer:moment', (_e, payload) => {
   if (frames.length < 2) return;
   cloud.send({
     type: 'vision.moment',
-    reason: payload.reason === 'loud' ? 'loud' : 'speech',
+    reason: payload.reason === 'gameplay' ? 'gameplay' : payload.reason === 'loud' ? 'loud' : 'speech',
     speech: String(payload.speech || '').slice(0, 80),
     frames,
   });
