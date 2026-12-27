@@ -81,7 +81,8 @@ const perceptionCore = (() => {
       const death = prev && board.D > prev.board.D;
       if (death) { reset(); prev={board,at:now}; return false; }
       const start = history.find(x=>now-x.at<=9000);
-      const burst = start && (board.K-start.board.K >= 2 || board.A-start.board.A >= 2);
+      const burst = start && board['人頭-我']-start.board['人頭-我'] >= 2
+        && (board.K-start.board.K + board.A-start.board.A >= 2);
       const valid = Number.isFinite(hp) && hp >= 0 && hp <= 1;
       history = history.filter(x=>now-x.at<=24000);
       if (!valid) {
