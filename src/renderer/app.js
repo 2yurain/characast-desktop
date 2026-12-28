@@ -1794,6 +1794,7 @@ let _visTier = null, _visClassifier = null, _visStarting = false;
 let _visTimer = null, _visBusy = false, _visLastHash = null, _visLastLabel = '', _visCanvas = null;
 let _visLocalOn = true, _allowPictures = false, _allowGameplayPictures = false, _gameplayMomentsReady = false;
 let _arenaMomentTracker = perceptionCore.createArenaMomentTracker();
+const readGold = perceptionCore.createGoldTracker();
 // Layer 2(每款遊戲校準,少樣本 CLIP 原型,本地存)
 let _visEmbedder = null, _visEmbedderLoading = null, _visProfiles = {}, _currentGame = '', _manualGame = '';
 // 框選區偵測:每款遊戲一組 zones,兩種偵測法。
@@ -1820,6 +1821,7 @@ function autoArena(game) {
 }
 let _scoreSeen = 0, _scoreSent = 0, _scoreValue = '', _hudRevision = 0;
 function resetHud() {
+  readGold(null);
   _hudRevision++;
   _arenaRegion = null;
   _arenaCanvas = null;
@@ -1853,8 +1855,9 @@ function publishScores(scores, clearImmediately = false) {
   if (value === _scoreValue && now - _scoreSent < 30000) return;
   _scoreValue = value; _scoreSent = now;
   window.characast.sendScoreboard(scores);
-  $('score-live').textContent = '比分 ' + scores['人頭-我'] + ' 比 ' + scores['人頭-敵']
-    + '　K / D / A　' + [scores.K, scores.D, scores.A].map(n => n ?? '–').join(' / ');
+  const kda = [scores.K, scores.D, scores.A];
+  $('score-live').textContent = 'KDA ' + kda.map(n => n ?? '–').join(kda.every(n => Number.isInteger(n) && n < 10) ? '' : ' / ')
+    + '　人頭 ' + scores['人頭-我'] + ' 比 ' + scores['人頭-敵'];
   if (_visLastLabel !== '對戰中' || now - _visLastSent >= 60000) {
     _visLastLabel = '對戰中'; _visLastSent = now;
     window.characast.sendStreamerVision('場景:對戰中');
@@ -2402,6 +2405,10 @@ async function ocrTick(scoreOnly = false) {
       catch (e) { appendLog({ level: 'warn', msg: `Vision 🔢 ${z.label}:辨識失敗 ${e.message || e}` }); continue; }
       if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
       const field = grouped && perceptionCore.scoreLabels.includes(z.label);
+      if (perceptionCore.isArena(game) && ['我方經濟', '敵方經濟'].includes(z.label)) {
+        values[z.label] = raw;
+        continue;
+      }
       const val = field ? (/^\d{1,2}$/.test(raw) ? raw : null) : parseOcr(raw);
       // 多數決:看最近 OCR_VOTE_WINDOW 次,出現最多的非空值;達票才送(不信 tesseract 信心)
       const hist = _ocrHist[z.id] || (_ocrHist[z.id] = []);
@@ -2419,6 +2426,8 @@ async function ocrTick(scoreOnly = false) {
       window.characast.sendStreamerVision(z.label + ':' + best);
       appendLog({ level: 'info', msg: `Vision 🔢 ${z.label}:「${best}」→ 已上雲 ✓` });
     }
+    const gold = readGold(values, Date.now());
+    if (gold) window.characast.sendStreamerVision('雙方經濟:' + gold);
     if (grouped) publishScores(perceptionCore.readScoreboard(values));
   } catch (e) {
     if (scanning && revision === _hudRevision && epoch === _visEpoch && game === effectiveGame()) clearArenaReading();
@@ -2439,8 +2448,9 @@ function renderZoneList() {
   $('score-mode').value = ready && !autoArena(game) ? 'manual' : 'auto';
   $('score-align').textContent = ready ? '重畫框位' : '手動框選';
   $('score-info').textContent = !game ? '選擇傳說對決後，進入對戰就會自動定位。'
-    : autoArena(game) ? '自動辨識遊戲區、雙方比分與 KDA，無需擷取樣本。'
+    : autoArena(game) ? '自動辨識遊戲區、個人 KDA 與雙方人頭。'
       : '目前使用手動框位。切回自動定位會保留這組設定。';
+  if (perceptionCore.isArena(game)) $('score-info').textContent += ' 若有兩隊總金額，可各框選一個「讀數字」區域，命名為「我方經濟」和「敵方經濟」。只支援完整整數，兩欄須同時顯示至少兩次掃描。';
   $('zone-count').textContent = '已設定的區域（' + zones.length + '）';
   $('kf-hint').textContent = '';
   if (!_scoreValue) $('score-live').textContent = perceptionCore.isArena(game) && _visTier ? '等待計分板' : '';

@@ -140,6 +140,22 @@ const perceptionCore = (() => {
     }));
   }
 
+  // 只讀主播手動標記的兩隊總經濟，兩次連續、同框且合理遞增才接受，避免把商店餘額當成總經濟。
+  function createGoldTracker() {
+    let prev;
+    return (values, now) => {
+      const gold = ['我方經濟', '敵方經濟'].map(key => values?.[key]);
+      const last = prev;
+      if (!gold.every(v => /^[1-9]\d{3,5}$/.test(v) && Number(v) <= 200000)) {
+        prev = null;
+        return null;
+      }
+      prev = { gold, now };
+      if (!last || now - last.now > 7500 || gold.some((v, i) => v - last.gold[i] < 0 || v - last.gold[i] > 3000)) return null;
+      return gold.join('/');
+    };
+  }
+
   function usesScoreboard(game, zones) {
     return isArena(game) && scoreLabels.every(label => zones.some(z => z.mode === 'ocr' && z.label === label));
   }
@@ -178,7 +194,7 @@ const perceptionCore = (() => {
   }
 
   return { createMicReporter, createSpeechQueue, matchScene, canSendMoments, gameKey, isArena, fitScoreboard,
-    usesScoreboard, readScoreboard, scoreLabels, arenaScene, canSendGameplayMoments, selectMomentFrames, createArenaMomentTracker };
+    usesScoreboard, readScoreboard, scoreLabels, arenaScene, canSendGameplayMoments, selectMomentFrames, createArenaMomentTracker, createGoldTracker };
 })();
 
 if (typeof module !== 'undefined') module.exports = perceptionCore;

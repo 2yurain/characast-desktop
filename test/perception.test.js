@@ -2,6 +2,19 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createSpeechQueue, matchScene, canSendMoments } = require('../src/renderer/perceptionCore');
 
+test('雙方經濟須同框、連續、完整且不倒退，不能混用不同畫面', () => {
+  const read = require('../src/renderer/perceptionCore').createGoldTracker();
+  const pair = { 我方經濟: '35120', 敵方經濟: '41030' };
+  assert.equal(read(pair, 1000), null);
+  assert.equal(read({ ...pair, 我方經濟: '35300' }, 4000), '35300/41030');
+  assert.equal(read(pair, 7000), null);
+  assert.equal(read({ 我方經濟: '35900' }, 10000), null);
+  assert.equal(read(pair, 13000), null);
+  assert.equal(read({ ...pair, 敵方經濟: '41.1K' }, 16000), null);
+  assert.equal(read(pair, 19000), null);
+  assert.equal(read(pair, 30000), null);
+});
+
 test('語音連續送三句，慢速辨識也要依序完成', async () => {
   const done = [];
   let release;
