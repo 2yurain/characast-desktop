@@ -473,9 +473,22 @@ ipcMain.on('streamer:scoreboard', (_e, scores) => {
 // 傳說對決這局的陣容、開打與勝敗。只有英雄名和短文字,沒有畫面
 // 主播喊出聲:只送「有喊」這件事,不送聲音和內容
 ipcMain.on('streamer:reaction', () => { if (cloud.isConnected() && settings.get('stt')?.enabled !== false) cloud.send({ type: 'streamer.reaction' }); });
+// 斷線期間的選角只留最後一筆，限原配對短暫重連補送。結算、新配對或解除配對即丟棄。
+let pendingDraft = null;
 ipcMain.on('streamer:match', (_e, event) => {
-  if (!event || !cloud.isConnected() || settings.get('vision')?.enabled === false) return;
+  pendingDraft = null;
+  if (!event || settings.get('vision')?.enabled === false) return;
+  if (!cloud.isConnected()) {
+    if (event.kind === 'draft' && settings.get('desktopToken')) pendingDraft = { event, at: Date.now() };
+    return;
+  }
   cloud.send({ type: 'streamer.match', event });
+});
+cloud.on('status', () => {
+  if (!pendingDraft || !cloud.isConnected()) return;
+  const { event, at } = pendingDraft;
+  pendingDraft = null;
+  if (Date.now() - at < 120000 && settings.get('vision')?.enabled !== false) cloud.send({ type: 'streamer.match', event });
 });
 
 // 聲音觸發畫面判讀:renderer 在主播有反應時送來 { reason, speech, frames:[{t, img}] } → 轉給 cloud。
@@ -542,6 +555,7 @@ ipcMain.handle('pair:exchange', async (_e, code) => {
     if (typeof j.desktopToken !== 'string' || j.desktopToken.length < 16 || j.desktopToken.length > 4096) {
       throw new Error('回傳的 token 格式不正確');
     }
+    pendingDraft = null;
     settings.set('desktopToken', j.desktopToken);
     pushLog({ level: 'info', msg: `配對成功:tenantId=${j.tenantId?.slice(0,8)}…` });
     // 立即連線
@@ -556,6 +570,7 @@ ipcMain.handle('pair:exchange', async (_e, code) => {
 });
 
 ipcMain.handle('pair:revoke', () => {
+  pendingDraft = null;
   settings.delete('desktopToken');
   cloud.disconnect();
   pushLog({ level: 'warn', msg: '本機配對已撤銷' });

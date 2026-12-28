@@ -267,8 +267,8 @@ const arenaDraft = (() => {
   // 一局的先後:選角(陣容投票)→ 對戰 → 勝敗。背景會動、名字會換,所以看最近幾次的多數。
   const ROWS = 6, NEED = 3, NEW_AFTER = 4 * 60000, MATCH_MAX = 70 * 60000;
   function createMatch() {
-    let id = 0, draftAt = 0, boardAt = 0, played = false, rows = [], fixed = [], mine = [], picked = '', sent = '';
-    const start = (now) => { id = now; draftAt = boardAt = 0; played = false; rows = Array.from({ length: 10 }, () => []); fixed = []; mine = []; picked = ''; sent = ''; };
+    let id = 0, draftAt = 0, boardAt = 0, played = false, rows = [], fixed = [], mine = [], myRow = '', picked = '', sent = '';
+    const start = (now) => { id = now; draftAt = boardAt = 0; played = false; rows = Array.from({ length: 10 }, () => []); fixed = []; mine = []; myRow = ''; picked = ''; sent = ''; };
     const settle = (hist) => {
       const n = {};
       for (const [name, v] of hist) if (name) n[name] = (n[name] || 0) + v;
@@ -277,8 +277,10 @@ const arenaDraft = (() => {
     };
     // 要送的陣容,沒變就回 null。主播自己選的角色優先於畫面認到的
     const lineup = () => {
-      const side = (a) => [...new Set(a.filter(Boolean))], me = settle(mine);
-      const own = picked || (me ? fixed[5 + Number(me)] || '' : '');
+      const side = (a) => [...new Set(a.filter(Boolean))];
+      // 載入動畫可能遮住主播標記。保留已確認的列，換角時仍讀取該列的最新英雄。
+      myRow = settle(mine) || myRow;
+      const own = picked || (myRow ? fixed[5 + Number(myRow)] || '' : '');
       const out = { match: id, enemies: side(fixed.slice(0, 5)), allies: side([picked, ...fixed.slice(5)]).slice(0, 5), mine: own };
       const key = JSON.stringify(out);
       if (key === sent || (!out.enemies.length && !out.allies.length)) return null;

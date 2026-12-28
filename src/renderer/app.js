@@ -1870,7 +1870,13 @@ async function startVision(tier) {
   const epoch = ++_visEpoch;
   // 計分板不依賴場景分類模型。載入模型時就開始讀，沒連 OBS 時不下載辨識器。
   resetHud();
-  _ocrTimer = setInterval(ocrTick, OCR_TICK_MS);
+  // 只在傳說對決已讀到自動計分板時加快；選角和自訂 OCR 保持原本頻率。
+  let extra = true;
+  _ocrTimer = setInterval(() => {
+    const fast = extra;
+    extra = !extra;
+    if (!fast || (hasScores() && autoArena(effectiveGame()))) void ocrTick(fast);
+  }, OCR_TICK_MS / 2);
   void ocrTick();
   let classifier, device = 'GPU';
   try {
@@ -2357,7 +2363,7 @@ function scanArena(frame) {
   }
 }
 
-async function ocrTick() {
+async function ocrTick(scoreOnly = false) {
   if (_scoreValue && !hasScores()) publishScores(null);
   if (_ocrBusy) return;
   const game = effectiveGame();
@@ -2381,8 +2387,9 @@ async function ocrTick() {
     const frame = await _loadImage(shot);
     if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
     if (automatic) scanArena(frame);
-    if (perceptionCore.isArena(game)) scanMatch(frame);
+    if (!scoreOnly && perceptionCore.isArena(game)) scanMatch(frame);
     scanning = false;
+    if (scoreOnly) return;
     // 傳說對決無額外自訂欄位時，完全不需要下載通用 OCR。
     if (!zones.length) return;
     const worker = await ensureOcr();

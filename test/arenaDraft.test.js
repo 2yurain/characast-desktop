@@ -77,6 +77,20 @@ test('換角後改用新名字,主播那列要穩定才算', () => {
   assert.deepEqual(last, { match: 1000, enemies: ['甲乙'], allies: ['寅卯', '亥'], mine: '亥' });
 });
 
+test('主播標記消失後保留已確認的第零列，換角更新，下一局不繼承', () => {
+  const m = createMatch();
+  let last;
+  for (let t = 1; t <= 14; t++) {
+    const row = seen(['甲乙'], [t < 9 ? '寅卯' : '亥', '未申'], t <= 3 ? 0 : null);
+    last = m.draft(row, t * 3000) || last;
+    if (t >= 3) assert.ok(last.mine);
+  }
+  assert.equal(last.mine, '亥');
+  m.board(60000);
+  for (let t = 0; t < 4; t++) last = m.draft(seen(['甲乙'], ['寅卯']), 90000 + t * 3000) || last;
+  assert.equal(last.mine, '');
+});
+
 test('沒看過選角或對戰不收勝敗,同一局只算一次,下一局重新開始', () => {
   const m = createMatch();
   assert.equal(m.waiting(1000), false);
