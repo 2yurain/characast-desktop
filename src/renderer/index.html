@@ -358,6 +358,9 @@
         <label class="check-row" id="gameplay-moments-row" hidden>
           <input id="gameplay-moments-enabled" type="checkbox"> <span>實驗：傳說對決有戰況變化時，就算沒有語音反應也允許傳送最多 4 張 OBS 畫面給雲端模型複核（須同時開啟上方畫面同意與戰況評論；只接話，不自動剪輯）</span>
         </label>
+        <label class="check-row" id="review-row" hidden>
+          <input id="review-enabled" type="checkbox"> <span>傳說對決回放點評。直播時，喊角色的召喚詞加「點評剛剛那波」才會儲存 OBS 重播並傳送最多 4 張直播畫面給雲端模型。影片留在本機，需啟動重播緩衝。「給點反應」只看戰績。</span>
+        </label>
         <div id="combat-panel" hidden>
           <label class="check-row"><input id="combat-enabled" type="checkbox"><span>戰況陪伴（低干擾）</span></label>
           <div class="hint" id="combat-hint">你說話時先安靜，重要戰況至少間隔 3 分鐘才接；自動剪輯不受影響</div>
@@ -443,6 +446,7 @@
 </div>
 
 <script src="perceptionCore.js"></script>
+<script src="arenaGold.js"></script>
 <script src="arenaVision.js"></script>
 <script src="arenaDraft.js"></script>
 <script src="app.js"></script>

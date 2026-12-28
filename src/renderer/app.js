@@ -151,6 +151,7 @@ $('pair-btn').addEventListener('click', async () => {
     const result = await window.characast.exchangePairCode(code);
     if (!result.ok) { pairMessage(result.error); return; }
     paired = true;
+    $('review-enabled').checked = false;
     input.value = '';
     await applyView();
     openObsSetup();
@@ -318,6 +319,7 @@ async function fillSettingsForm() {
   $('gameplay-moments-enabled').checked = _allowGameplayPictures && _allowPictures;
   $('gameplay-moments-enabled').disabled = !_allowPictures;
   $('moments-enabled').checked = _allowPictures;
+  $('review-enabled').checked = s.allowReplayReview === true;
   if ($('vision-enabled')) $('vision-enabled').checked = _visLocalOn;
   paintQuick('qt-vision', _visLocalOn);
   _visProfiles = (s.visionProfiles && typeof s.visionProfiles === 'object') ? s.visionProfiles : {};
@@ -597,6 +599,7 @@ $('vts-refresh-hotkeys')?.addEventListener('click', () => window.characast.refre
 $('revoke-btn').addEventListener('click', async () => {
   if (!confirm('撤銷本機配對?之後要重新輸入配對碼。')) return;
   await window.characast.revokePair();
+  $('review-enabled').checked = false;
   $('pair-msg').style.display = 'none';
   $('pair-input').value = '';
   resetStudio();
@@ -1554,7 +1557,9 @@ async function transcribeUtterance({ chunks, uttStart, uttEnd, epoch, transcribe
     return;
   }
   if (text.length > 1 && hasWord && !HALLUC.test(text)) {
-    window.characast.sendStreamerSpeech(text);
+    const arenaReview = !$('review-row').hidden && $('review-enabled').checked && _visLocalOn && _sttLocalOn
+      && perceptionCore.isArena(effectiveGame());
+    window.characast.sendStreamerSpeech(text, arenaReview);
     appendLog({ level: 'info', msg: `STT 🎙️ 辨識:「${text}」→ 已上雲` });
     momentFromSpeech(text, uttStart, uttEnd);   // 講到反應詞 / 剛剛很大聲 → 送畫面給 AI 看
 
@@ -1743,6 +1748,8 @@ async function syncPerception(refresh) {
   // --- 聲音觸發畫面判讀:桌面視覺開 AND 後台看得到畫面 AND 雲端旗標(momentsEnabled) ---
   $('moments-row').style.display = visAvail && cfg.momentsEnabled ? '' : 'none';
   $('moments-row').hidden = !visAvail || !cfg.momentsEnabled;
+  $('review-row').hidden = !visAvail || !cfg.reviewSupported || !_matchHeroes.length || !perceptionCore.isArena(effectiveGame());
+  $('review-row').style.display = $('review-row').hidden ? 'none' : '';
   const momWant = perceptionCore.canSendMoments(cfg, { allowPictures: _allowPictures, vision: _visLocalOn, speech: _sttLocalOn });
   _gameplayMomentsReady = perceptionCore.canSendGameplayMoments(cfg, { allowPictures: _allowPictures,
     allowGameplayPictures: _allowGameplayPictures, vision: _visLocalOn, speech: _sttLocalOn }, effectiveGame());
@@ -1852,7 +1859,7 @@ function publishScores(scores, clearImmediately = false) {
   }
   _scoreSeen = now;
   const value = JSON.stringify(scores);
-  if (value === _scoreValue && now - _scoreSent < 30000) return;
+  if (value === _scoreValue && now - _scoreSent < 5000) return;
   _scoreValue = value; _scoreSent = now;
   window.characast.sendScoreboard(scores);
   const kda = [scores.K, scores.D, scores.A];
@@ -1874,12 +1881,11 @@ async function startVision(tier) {
   // 計分板不依賴場景分類模型。載入模型時就開始讀，沒連 OBS 時不下載辨識器。
   resetHud();
   // 只在傳說對決已讀到自動計分板時加快；選角和自訂 OCR 保持原本頻率。
-  let extra = true;
+  let extra = 0;
   _ocrTimer = setInterval(() => {
-    const fast = extra;
-    extra = !extra;
+    const fast = ++extra % 3 !== 0;
     if (!fast || (hasScores() && autoArena(effectiveGame()))) void ocrTick(fast);
-  }, OCR_TICK_MS / 2);
+  }, OCR_TICK_MS / 3);
   void ocrTick();
   let classifier, device = 'GPU';
   try {
@@ -2017,6 +2023,10 @@ function stopVision() {
 }
 
 // 啟用 AI 視覺:開關單一入口(分頁勾選 + 快速開關都走這)
+$('review-enabled').addEventListener('change', e => {
+  window.characast.setSettings({ allowReplayReview: e.target.checked });
+});
+
 $('moments-enabled').addEventListener('change', e => {
   _allowPictures = e.target.checked;
   if (!_allowPictures) {
@@ -2342,7 +2352,7 @@ function clearArenaReading() {
   $('score-live').textContent = '等待 OBS 畫面';
 }
 
-function scanArena(frame) {
+function scanArena(frame, automatic) {
   const c = _arenaCanvas || (_arenaCanvas = document.createElement('canvas'));
   if (c.width !== frame.width || c.height !== frame.height) {
     c.width = frame.width;
@@ -2351,6 +2361,15 @@ function scanArena(frame) {
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(frame, 0, 0);
   const image = ctx.getImageData(0, 0, c.width, c.height);
+  const panel = arenaGold.inspect(image);
+  if (panel && panel.confidence >= .70) {
+    _scoreSent = 0;
+    _arenaMomentTracker.reset();
+    $('score-live').textContent = '雙方經濟 ' + panel.pair;
+    window.characast.sendStreamerVision('雙方經濟:' + panel.pair);
+    return true;
+  }
+  if (!automatic) return false;
   const result = arenaVision.inspect(image);
   if (result) _arenaRegion = { rect: result.rect, at: Date.now() };
   const board = result && perceptionCore.readScoreboard(result.values);
@@ -2389,8 +2408,8 @@ async function ocrTick(scoreOnly = false) {
     }
     const frame = await _loadImage(shot);
     if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
-    if (automatic) scanArena(frame);
-    if (!scoreOnly && perceptionCore.isArena(game)) scanMatch(frame);
+    const panel = perceptionCore.isArena(game) && scanArena(frame, automatic);
+    if (perceptionCore.isArena(game) && !panel && !scoreOnly) scanMatch(frame);
     scanning = false;
     if (scoreOnly) return;
     // 傳說對決無額外自訂欄位時，完全不需要下載通用 OCR。
@@ -2426,9 +2445,9 @@ async function ocrTick(scoreOnly = false) {
       window.characast.sendStreamerVision(z.label + ':' + best);
       appendLog({ level: 'info', msg: `Vision 🔢 ${z.label}:「${best}」→ 已上雲 ✓` });
     }
-    const gold = readGold(values, Date.now());
+    const gold = panel ? null : readGold(values, Date.now());
     if (gold) window.characast.sendStreamerVision('雙方經濟:' + gold);
-    if (grouped) publishScores(perceptionCore.readScoreboard(values));
+    if (grouped && !panel) publishScores(perceptionCore.readScoreboard(values));
   } catch (e) {
     if (scanning && revision === _hudRevision && epoch === _visEpoch && game === effectiveGame()) clearArenaReading();
     appendLog({ level: 'warn', msg: `Vision OCR:略過(${e.message || e})` });
@@ -2450,7 +2469,7 @@ function renderZoneList() {
   $('score-info').textContent = !game ? '選擇傳說對決後，進入對戰就會自動定位。'
     : autoArena(game) ? '自動辨識遊戲區、個人 KDA 與雙方人頭。'
       : '目前使用手動框位。切回自動定位會保留這組設定。';
-  if (perceptionCore.isArena(game)) $('score-info').textContent += ' 若有兩隊總金額，可各框選一個「讀數字」區域，命名為「我方經濟」和「敵方經濟」。只支援完整整數，兩欄須同時顯示至少兩次掃描。';
+  if (perceptionCore.isArena(game)) $('score-info').textContent += ' 打開戰績面板約 2～3 秒會自動讀雙方總經濟。若無法辨識，可各框選一個「讀數字」區域，命名為「我方經濟」和「敵方經濟」。只支援完整整數，兩欄須同時顯示至少兩次掃描。';
   $('zone-count').textContent = '已設定的區域（' + zones.length + '）';
   $('kf-hint').textContent = '';
   if (!_scoreValue) $('score-live').textContent = perceptionCore.isArena(game) && _visTier ? '等待計分板' : '';

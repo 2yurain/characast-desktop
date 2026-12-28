@@ -128,7 +128,7 @@ class CloudClient extends EventEmitter {
       if (this.ws !== ws) return;
       this.connectedAt = new Date();
       this.emit('log', { level: 'info', msg: 'cloud:連線開啟,送 hello' });
-      this.send({ type: 'hello', desktopToken: this.token, replayAck: true, takeoverAck: true });
+      this.send({ type: 'hello', desktopToken: this.token, replayAck: true, reviewAck: true, takeoverAck: true });
       this._startPing();
       this.emit('status', this.getStatus());
     });

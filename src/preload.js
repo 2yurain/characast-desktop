@@ -47,7 +47,7 @@ contextBridge.exposeInMainWorld('characast', {
   pinReplies: (pin) => ipcRenderer.send('replies:pin', pin),
   requestReplies: () => ipcRenderer.send('replies:request'),
   onReplies: (cb) => ipcRenderer.on('replies:update', (_e, msg) => cb(msg)),
-  sendStreamerSpeech: (text) => ipcRenderer.send('streamer:speech', text),
+  sendStreamerSpeech: (text, review) => ipcRenderer.send('streamer:speech', text, review === true),
   // 歌唱音準:本場累計聚合 → main → cloud(成長報告 B 維度;低頻)
   sendPitchStats: (stats) => ipcRenderer.send('streamer:pitch', stats),
   // 歌唱陪練:上傳一段清唱 WAV(ArrayBuffer)→ main HTTP → cloud Gemini,回 { ok, text, song }

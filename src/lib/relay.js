@@ -9,8 +9,9 @@
 const { Takeover } = require('./takeover');
 
 class Relay {
-  constructor({ obs, cloud, onLog, onTts, onVtsExpression }) {
+  constructor({ obs, cloud, onLog, onTts, onVtsExpression, onReview }) {
     this.obs = obs;
+    this.onReview = onReview;
     this.cloud = cloud;
     this.onLog = onLog || (() => {});
     this.onTts = onTts || (() => {});
@@ -71,6 +72,14 @@ class Relay {
         // 觀眾用 power「閉麥主播」→ 本機 OBS 把麥靜音 N 秒後自動解除
         const r = await this.obs.muteMicFor(msg.seconds, msg.inputName);
         this.onLog({ level: r.ok ? 'info' : 'warn', msg: `relay ← cloud: mic.mute ${msg.seconds}s ${r.ok ? 'OK ' + r.name : 'FAIL ' + r.reason}` });
+      } else if (msg.type === 'arena.review' && msg.requestId && this.onReview) {
+        const socket = this.cloud.ws;
+        const result = await this.onReview(msg.reviewId);
+        if (socket !== this.cloud.ws || !this.cloud.isConnected()) return;
+        this.cloud.send({ type: 'clip.result', requestId: msg.requestId, ok: result.ok,
+          reason: result.reason, frames: result.frames });
+        this.onLog({ level: result.ok ? 'info' : 'warn', msg: result.ok
+          ? '回放點評已傳送 ' + result.frames.length + ' 張截圖' : '回放點評未送出畫面：' + result.reason });
       } else if (msg.type === 'clip.replay') {
         // 雲端叫本機 OBS 存重播緩存(高畫質本地剪輯);category 會寫進檔名
         this.onLog({ level: 'info', msg: `relay ← cloud: clip.replay 【${msg.category || '精華'}】${msg.requester || ''}` });

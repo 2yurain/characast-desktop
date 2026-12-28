@@ -112,7 +112,7 @@ ipcMain.handle('setup:open', async (event, page) => {
 ipcMain.handle('settings:get', () => settings.all());
 
 // renderer 只允許改這些 key(白名單,擋掉亂塞鍵 / 原型污染)
-const SETTABLE_KEYS = new Set(['cloudUrl', 'cloudHttpsUrl', 'obs', 'vts', 'resonance', 'nowPlaying', 'mic', 'stt', 'vision', 'visionProfiles', 'visionHud', 'voice', 'coachLevels']);
+const SETTABLE_KEYS = new Set(['cloudUrl', 'cloudHttpsUrl', 'obs', 'vts', 'resonance', 'nowPlaying', 'mic', 'stt', 'vision', 'visionProfiles', 'visionHud', 'voice', 'coachLevels', 'allowReplayReview']);
 
 // Vision 框選區:每款遊戲一組 zones(畫面比例 0~1)。
 //   { [game]: { zones: [ { id, label, mode:'rate'|'ocr', rect:{x,y,w,h} } ] } }
@@ -194,6 +194,10 @@ ipcMain.handle('settings:set', (_e, patch) => {
         continue;
       }
       // resonance:只取已知欄位與型別,擋掉亂塞鍵 / 原型污染 / 巨型字串
+      if (k === 'allowReplayReview') {
+        settings.set(k, v === true && cloud.isConnected());
+        continue;
+      }
       if (k === 'nowPlaying') {
         if (typeof v !== 'boolean') continue;
         settings.set(k, v && process.platform === 'win32');
@@ -325,10 +329,16 @@ cloud.on('message', msg => {
 });
 
 // 本地 whisper 辨識出的主播語音 → 轉給 cloud(只送短文字當脈絡;沒連上就丟棄)
-ipcMain.on('streamer:speech', (_e, text) => {
+const review = require('./lib/arenaReview').createReview({
+  obs, connection: () => cloud.ws,
+  allowed: () => cloud.isConnected() && settings.get('allowReplayReview') === true
+    && settings.get('vision')?.enabled !== false && settings.get('stt')?.enabled !== false,
+});
+ipcMain.on('streamer:speech', (_e, text, activeArena) => {
   const t = String(text || '').trim();
   if (!t || !cloud.isConnected()) return;
-  cloud.send({ type: 'streamer.speech', text: t.slice(0, 300) });
+  const reviewId = activeArena === true ? review.offer(t) : undefined;
+  cloud.send({ type: 'streamer.speech', text: t.slice(0, 300), reviewId });
 });
 // 歌唱音準:renderer 定期送「本場累計音準聚合」→ 轉給 cloud(成長報告 B 維度;沒連上就丟棄)
 ipcMain.on('streamer:pitch', (_e, stats) => {
@@ -556,6 +566,7 @@ ipcMain.handle('pair:exchange', async (_e, code) => {
       throw new Error('回傳的 token 格式不正確');
     }
     pendingDraft = null;
+    settings.set('allowReplayReview', false);
     settings.set('desktopToken', j.desktopToken);
     pushLog({ level: 'info', msg: `配對成功:tenantId=${j.tenantId?.slice(0,8)}…` });
     // 立即連線
@@ -571,6 +582,7 @@ ipcMain.handle('pair:exchange', async (_e, code) => {
 
 ipcMain.handle('pair:revoke', () => {
   pendingDraft = null;
+  settings.set('allowReplayReview', false);
   settings.delete('desktopToken');
   cloud.disconnect();
   pushLog({ level: 'warn', msg: '本機配對已撤銷' });
@@ -709,7 +721,7 @@ app.whenReady().then(() => {
     if (hotkey) vts.triggerExpression(hotkey);
   };
   relay = new Relay({
-    obs, cloud, onLog: pushLog,
+    obs, cloud, onLog: pushLog, onReview: review.capture,
     onTts: (msg) => {
       // 把 TTS 訊息(tts.say / tts.audio)轉給 renderer;renderer 依 msg.type 分流
       if (mainWindow && !mainWindow.isDestroyed()) {
