@@ -42,7 +42,8 @@ function setup() {
     sample: async file => {
       state.files.push(file);
       if (state.revoke) state.enabled = false;
-      return [-20, -15, -10, -5, -2].map(t => ({ t, img: 'jpeg', audio: 'no', path: file }));
+      return [-20, -15, -10, -5, -2].map(t => ({ t, img: 'jpeg', audio: 'no', path: file,
+        ...(t === -10 && { kda: [1, 0, 2], gold: '12000/10000' }) }));
     },
   });
   return { ...review, state };
@@ -58,6 +59,7 @@ test('只有本機同意且有時效的口令存一次，僅送最多四張圖�
   assert.equal(result.ok, true);
   assert.equal(result.frames.length, 4);
   assert.deepEqual(Object.keys(result.frames[0]), ['t', 'img']);
+  assert.deepEqual(result.frames[2], { t: -10, img: 'jpeg', kda: [1, 0, 2], gold: '12000/10000' });
   assert.deepEqual(state.files, ['本機重播.mp4']);
   assert.equal((await capture(id)).ok, false);
   assert.equal(state.saves, 1);

@@ -47,7 +47,9 @@ function createReview({ obs, allowed, connection, sample = sampleFile, now = Dat
       if (!saved.ok || !valid()) return { ok: false, reason: saved.reason || 'cancelled' };
       const frames = await sample(saved.path);
       if (!valid() || frames.length < 2) return { ok: false, reason: 'no_frames' };
-      return { ok: true, frames: frames.slice(0, 4).map(({ t, img }) => ({ t, img })) };
+      return { ok: true, frames: frames.slice(0, 4).map(({ t, img, kda, gold, event }) => ({
+        t, img, ...(kda && { kda }), ...(gold && { gold }), ...(event && { event }),
+      })) };
     } catch { return { ok: false, reason: 'decode_failed' }; }
     finally { busy = false; }
   }
