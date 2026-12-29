@@ -1826,7 +1826,30 @@ let _zoneState = {};
 // 框選 UI 暫存:正在拖的框 + 剛拖好待命名的 rect
 let _kfDrag = null, _pendingRect = null, _pickingScores = false, _pickedGame = '';
 let _arenaRegion = null, _arenaTracker = arenaVision.createTracker(), _arenaCanvas = null;
+function learnedHud(game) {
+  if (!moduleReady(game) || _activeModule?.vision?.version !== 1 || _visHud[game]?.manualScores) return null;
+  return _activeModule.vision;
+}
+let _readerPredict;
+async function readLearned(frame, config, epoch, revision) {
+  const { trainDigits, readFields } = await import('./hudReader.mjs');
+  if (epoch !== _visEpoch || revision !== _hudRevision || learnedHud(effectiveGame()) !== config) return;
+  const matches = Math.abs(frame.width / frame.height / config.aspect - 1) <= .02;
+  const values = {};
+  if (matches) {
+    const c = _arenaCanvas || (_arenaCanvas = document.createElement('canvas'));
+    c.width = frame.width; c.height = frame.height;
+    const ctx = c.getContext('2d', { willReadFrequently:true });
+    ctx.drawImage(frame,0,0);
+    _readerPredict ||= trainDigits();
+    Object.assign(values,readFields(ctx.getImageData(0,0,c.width,c.height),config.zones,_readerPredict));
+  }
+  window.characast.sendScoreboard({ reader:true, token:config.token, values },_activeModule.code);
+  $('score-live').textContent = matches ? config.zones.map(z => z.label + ' ' + (values[z.label] ?? '—')).join(' / ') :
+    '畫面比例和辨識草稿不符，已暫停讀取';
+}
 function autoArena(game) {
+  if (learnedHud(game)) return false;
   return moduleReady(game) && _activeModule?.profile !== 'manual' && perceptionCore.isArena(game) && !(_visHud[game]?.manualScores
     && perceptionCore.usesScoreboard(game, gameZones(), _activeModule));
 }
@@ -1888,7 +1911,7 @@ async function startVision(tier) {
   let extra = 0;
   _ocrTimer = setInterval(() => {
     const fast = ++extra % 3 !== 0;
-    if (!fast || (hasScores() && autoArena(effectiveGame()))) void ocrTick(fast);
+    if (!fast || learnedHud(effectiveGame()) || (hasScores() && autoArena(effectiveGame()))) void ocrTick(fast);
   }, OCR_TICK_MS / 3);
   void ocrTick();
   let classifier, device = 'GPU';
@@ -1917,7 +1940,7 @@ async function startVision(tier) {
     appendLog({ level: 'info', msg: `Vision:已啟用(${tier})` });
   } catch (e) {
     if (epoch !== _visEpoch) return;
-    if (autoArena(effectiveGame()) || gameZones().some(z => z.mode === 'ocr')) {
+    if (learnedHud(effectiveGame()) || autoArena(effectiveGame()) || gameZones().some(z => z.mode === 'ocr')) {
       _visTier = tier; _visStarting = false;
       combatHint();
       setVisHint('場景模型未載入，仍會讀取計分板。');
@@ -2425,10 +2448,12 @@ async function ocrTick(scoreOnly = false) {
   if (_scoreValue && !hasScores()) publishScores(null);
   if (_ocrBusy) return;
   const game = effectiveGame();
+  const learned = learnedHud(game);
   const automatic = autoArena(game);
   const zones = gameZones().filter(z => z.mode === 'ocr'
-    && !(automatic && perceptionCore.scoreLabels.includes(z.label)));
-  if (!automatic && !zones.length) return;
+    && !((automatic || learned) && perceptionCore.scoreLabels.includes(z.label))
+    && !learned?.zones.some(item => item.label === z.label));
+  if (!automatic && !learned && !zones.length) return;
   _ocrBusy = true;
   const epoch = _visEpoch;
   const revision = _hudRevision;
@@ -2436,7 +2461,7 @@ async function ocrTick(scoreOnly = false) {
   const values = {};
   let scanning = automatic;
   try {
-    const shot = await window.characast.getObsScreenshot({ width: 1920, quality: automatic ? 92 : 80 });
+    const shot = await window.characast.getObsScreenshot({ width: 1920, quality: automatic || learned ? 92 : 80 });
     if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
     if (!shot) {
       if (automatic) clearArenaReading();
@@ -2445,7 +2470,11 @@ async function ocrTick(scoreOnly = false) {
     const frame = await _loadImage(shot);
     if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
     const detector = moduleReady(game) && _activeModule?.profile !== 'manual' && perceptionCore.isArena(game);
-    const panel = detector && scanArena(frame, automatic);
+    if (learned) {
+      await readLearned(frame, learned, epoch, revision);
+      if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
+    }
+    const panel = detector && !learned && scanArena(frame, automatic);
     if (detector && !panel && !scoreOnly) scanMatch(frame);
     scanning = false;
     if (scoreOnly) return;
@@ -2505,9 +2534,10 @@ function renderZoneList() {
   $('score-align').hidden = _activeModule?.profile === 'manual';
   $('score-align').textContent = ready ? '重畫框位' : '手動框選';
   $('score-info').textContent = !game ? '請先選擇遊戲'
+    : learnedHud(game) ? '使用管理中心核准的 AI 辨識框，連續確認後才送出事件。'
     : autoArena(game) ? '自動辨識遊戲區、個人 KDA 與雙方人頭。'
       : '請用「讀數字」分別框選並命名為「人頭-我」「人頭-敵」「K」「D」「A」。經濟可另設「我方經濟」「敵方經濟」。';
-  if (perceptionCore.isArena(game)) $('score-info').textContent += ' 打開戰績面板約 2～3 秒會自動讀雙方總經濟。若無法辨識，可各框選一個「讀數字」區域，命名為「我方經濟」和「敵方經濟」。只支援完整整數，兩欄須同時顯示至少兩次掃描。';
+  if (!learnedHud(game) && perceptionCore.isArena(game)) $('score-info').textContent += ' 打開戰績面板約 2～3 秒會自動讀雙方總經濟。若無法辨識，可各框選一個「讀數字」區域，命名為「我方經濟」和「敵方經濟」。只支援完整整數，兩欄須同時顯示至少兩次掃描。';
   $('zone-count').textContent = '已設定的區域（' + zones.length + '）';
   $('kf-hint').textContent = '';
   if (!_scoreValue) $('score-live').textContent = moduleReady(game) && _visTier ? '等待計分板' : '';
