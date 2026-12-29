@@ -97,7 +97,7 @@ export function scanDigits({ data, width, height }, predict, clip) {
       const a = stack[j], x = a % stride, y = (a - x) / stride;
       mask[(y - t) * dw + x - l] = 1;
     }
-    const result = predict(vector(mask, dw, 0, 0, dw, dh));
+    const result = predict(vector(mask, dw, 0, 0, dw, dh), dw / dh);
     if (result.confidence > .73) out.push({ ...result, color, x: sx + l - 1, y: sy + t - 1, w: dw, h: dh });
   }
   const numbers = [];
@@ -116,7 +116,7 @@ export function scanDigits({ data, width, height }, predict, clip) {
   return numbers.filter(p => p.digits <= 6).map(p => ({ ...p, x:(p.x + p.w/2)/width, y:(p.y + p.h/2)/height, w:p.w/width, h:p.h/height }));
 }
 
-// 彩色細字經過影片色度取樣後可能黏在一起。按直欄墨量切字，寬字團只在筆畫稀疏處拆開。
+// 縮放和影片壓縮可能使細字黏在一起。按直欄墨量切字，寬字團只在筆畫稀疏處拆開。
 function segment(mask, w, h, predict) {
   const counts = new Uint16Array(w);
   for (let i = 0; i < mask.length; i++) if (mask[i]) counts[i % w]++;
@@ -171,18 +171,20 @@ function segment(mask, w, h, predict) {
 }
 
 // 各顏色共用同一套分割和整串投票。亮度基準採框內高分位，排除少數特效亮點。
-function readColor({ data, width, height }, z, predict) {
+function readZone({ data, width, height }, z, predict) {
   const left = Math.round(z.rect.x * width), top = Math.round(z.rect.y * height);
   const w = Math.min(width - left, Math.round(z.rect.w * width));
   const h = Math.min(height - top, Math.round(z.rect.h * height));
   if (w < 3 || h < 7) return;
+  const white = z.color === 1;
   const strength = new Uint8Array(w*h), hist = new Uint32Array(256);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = ((y + top) * width + x + left) * 4;
     const r = data[i], g = data[i+1], b = data[i+2];
     const primary = z.color === 3 ? r : Math.min(b,g);
     const background = z.color === 3 ? Math.max(g,b) : r;
-    const v = primary - background > 48 ? primary : 0;
+    // 白字取三色共同的亮度，避免單色特效被當成筆畫。
+    const v = white ? Math.min(r,g,b) : primary - background > 48 ? primary : 0;
     strength[y*w + x] = v;
     hist[v]++;
   }
@@ -191,8 +193,10 @@ function readColor({ data, width, height }, z, predict) {
   if (peak < 135) return;
 
   const votes = new Map(), mask = new Uint8Array(w*h);
-  for (let step = 0; step < 11; step++) {
-    const limit = peak * (.66 + step * .028);
+  // 白字多取幾個較暗切面，保留細字的短筆畫。仍按整組數字投票。
+  const steps = white ? 15 : 11;
+  for (let step = 0; step < steps; step++) {
+    const limit = peak * ((white ? .54 : .66) + step * .028);
     for (let i = 0; i < mask.length; i++) mask[i] = strength[i] >= limit ? 1 : 0;
     const reading = segment(mask, w, h, predict);
     if (!reading) continue;
@@ -205,22 +209,34 @@ function readColor({ data, width, height }, z, predict) {
   }
   // 限制單次高分的影響。票數少、字形相近或其他讀法也有強支持時保留空白。
   const [best, ...others] = [...votes.values()].sort((a,b) => b.weight - a.weight);
-  if (!best || best.n < 2 || best.weight <= 1.4 * (others[0]?.weight || 0)) return;
-  if (others.some(v => v.n >= best.n && v.margin / v.n > .008)) return;
-  if (best.confidence / best.n >= (best.n === 2 ? .82 : .78) && best.margin / best.n >= .01) return best.value;
+  if (!best || best.n < (white ? 3 : 2)) return;
+  const margin = best.margin / best.n;
+  if (margin < .01 || best.confidence / best.n < (best.n === 2 ? .82 : .78)) return;
+  if (others.length) {
+    if (white && best.n < 6) return;
+    // 字形接近時需要更明確的共識，避免多個相似的切面放大同一次誤讀。
+    if (best.weight <= 1.4 * others[0].weight) return;
+    if (margin < .025 && others.some(v => v.n >= 2 && v.weight * 1.8 >= best.weight &&
+      v.confidence / v.n > best.confidence / best.n && v.margin / v.n > margin)) return;
+    // 多種相近的讀法可能各自票少，合計卻比第一名多。
+    if (others.some(v => v.n >= best.n && v.margin / v.n > .008)) return;
+    const rivals = others.filter(v => v.margin / v.n > .006 && v.confidence / v.n >= best.confidence / best.n - .02);
+    if (rivals.reduce((n,v) => n + v.n, 0) > best.n * (white ? .5 : 1)) return;
+  }
+  return best.value;
 }
 
 export function readFields(frame, zones, predict) {
   const values = {};
   for (const z of zones) {
-    if (z.color === 2 || z.color === 3) {
-      const value = readColor(frame, z, predict);
+    if (z.color) {
+      const value = readZone(frame, z, predict);
       if (value != null) values[z.label] = value;
       continue;
     }
     const { x, y, w, h } = z.rect;
     const candidates = scanDigits(frame, predict, z.rect).filter(d =>
-      (!z.color || z.color === d.color) && Math.abs(d.x - x - w/2) < .35*w && Math.abs(d.y - y - h/2) < .32*h &&
+      Math.abs(d.x - x - w/2) < .35*w && Math.abs(d.y - y - h/2) < .32*h &&
       d.h > .35*h && d.confidence >= .79 && d.margin > .006);
     if (candidates.length === 1) values[z.label] = candidates[0].value;
   }
