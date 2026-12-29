@@ -39,12 +39,17 @@ export function trainDigits() {
       }
     }
   }
-  return v => {
+  return (v, aspect) => {
     const score = new Float32Array(10);
     for (const [n, p] of train) {
       let s = 0;
       for (let i = 0; i < p.length; i++) s += v[i] * p[i];
       if (s > score[n]) score[n] = s;
+    }
+    if (aspect) {
+      // 縮放為同一尺寸後會丟失窄字的寬高比，只有形狀確實窄時才補回。
+      if (aspect < .38) score[1] += Math.min(.12, (.38 - aspect) * .9);
+      if (aspect > .45) score[1] -= Math.min(.08, (aspect - .45) * .7);
     }
     const confidence = Math.max(...score), value = score.indexOf(confidence);
     score[value] = 0;
@@ -111,9 +116,108 @@ export function scanDigits({ data, width, height }, predict, clip) {
   return numbers.filter(p => p.digits <= 6).map(p => ({ ...p, x:(p.x + p.w/2)/width, y:(p.y + p.h/2)/height, w:p.w/width, h:p.h/height }));
 }
 
+// 彩色細字經過影片色度取樣後可能黏在一起。按直欄墨量切字，寬字團只在筆畫稀疏處拆開。
+function segment(mask, w, h, predict) {
+  const counts = new Uint16Array(w);
+  for (let i = 0; i < mask.length; i++) if (mask[i]) counts[i % w]++;
+  const parts = [];
+  for (let x = 0; x < w;) {
+    if (counts[x] < 2) { x++; continue; }
+    const l = x;
+    while (x < w && counts[x] >= 2) x++;
+    if (x - l >= 2) parts.push([l, x]);
+  }
+  const digits = [];
+  while (parts.length) {
+    const [l, r] = parts.pop();
+    let top = h, bottom = 0, n = 0;
+    for (let x = l; x < r; x++) for (let y = 0; y < h; y++) if (mask[y*w + x]) {
+      top = Math.min(y, top);
+      bottom = Math.max(y, bottom);
+      n++;
+    }
+    const dh = bottom - top + 1, dw = r - l;
+    if (dh < .26*h) continue;
+    if (dh < .46*h || dh > .82*h || Math.abs((top + bottom + 1) / 2 - h/2) > .13*h) return;
+    if (dw > .88*dh) {
+      let cut = 0, cost = Infinity;
+      for (let x = l + Math.ceil(.26*dw); x < r - .24*dw; x++) {
+        const score = counts[x] + .15 * Math.abs(x - (l+r)/2);
+        if (score < cost) { cost = score; cut = x; }
+      }
+      if (!cut || cost > dh * .27) return;
+      parts.push([l, cut], [cut, r]);
+      continue;
+    }
+    const density = n / (dw * dh);
+    if (dw < dh * .15 || density < .2 || density > .94 || digits.length >= 6) return;
+    const d = predict(vector(mask, w, l, top, dw, dh), dw / dh);
+    if (d.confidence < .745) return;
+    digits.push({ ...d, l, r, dh });
+  }
+  if (!digits.length) return;
+  digits.sort((a,b) => a.l - b.l);
+  // 只剩一側或中間有缺字時，不能把片段當成完整數值。
+  if (Math.abs((digits[0].l + digits.at(-1).r - w) / 2) > .13*w) return;
+  for (let i = 1; i < digits.length; i++) {
+    const prev = digits[i-1], cur = digits[i];
+    if (cur.l - prev.r > .42 * cur.dh || Math.abs(cur.dh - prev.dh) > .26 * cur.dh) return;
+  }
+  return {
+    value: digits.reduce((a,d) => 10*a + d.value, 0),
+    confidence: Math.min(...digits.map(d => d.confidence)),
+    margin: Math.min(...digits.map(d => d.margin)),
+  };
+}
+
+// 各顏色共用同一套分割和整串投票。亮度基準採框內高分位，排除少數特效亮點。
+function readColor({ data, width, height }, z, predict) {
+  const left = Math.round(z.rect.x * width), top = Math.round(z.rect.y * height);
+  const w = Math.min(width - left, Math.round(z.rect.w * width));
+  const h = Math.min(height - top, Math.round(z.rect.h * height));
+  if (w < 3 || h < 7) return;
+  const strength = new Uint8Array(w*h), hist = new Uint32Array(256);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = ((y + top) * width + x + left) * 4;
+    const r = data[i], g = data[i+1], b = data[i+2];
+    const primary = z.color === 3 ? r : Math.min(b,g);
+    const background = z.color === 3 ? Math.max(g,b) : r;
+    const v = primary - background > 48 ? primary : 0;
+    strength[y*w + x] = v;
+    hist[v]++;
+  }
+  let peak = 255, count = 0;
+  while (peak && (count += hist[peak]) < w*h*.035) peak--;
+  if (peak < 135) return;
+
+  const votes = new Map(), mask = new Uint8Array(w*h);
+  for (let step = 0; step < 11; step++) {
+    const limit = peak * (.66 + step * .028);
+    for (let i = 0; i < mask.length; i++) mask[i] = strength[i] >= limit ? 1 : 0;
+    const reading = segment(mask, w, h, predict);
+    if (!reading) continue;
+    const vote = votes.get(reading.value) || { value:reading.value, n:0, confidence:0, margin:0, weight:0 };
+    vote.weight += Math.min(.04, reading.margin);
+    vote.n++;
+    vote.confidence += reading.confidence;
+    vote.margin += reading.margin;
+    votes.set(reading.value, vote);
+  }
+  // 限制單次高分的影響。票數少、字形相近或其他讀法也有強支持時保留空白。
+  const [best, ...others] = [...votes.values()].sort((a,b) => b.weight - a.weight);
+  if (!best || best.n < 2 || best.weight <= 1.4 * (others[0]?.weight || 0)) return;
+  if (others.some(v => v.n >= best.n && v.margin / v.n > .008)) return;
+  if (best.confidence / best.n >= (best.n === 2 ? .82 : .78) && best.margin / best.n >= .01) return best.value;
+}
+
 export function readFields(frame, zones, predict) {
   const values = {};
   for (const z of zones) {
+    if (z.color === 2 || z.color === 3) {
+      const value = readColor(frame, z, predict);
+      if (value != null) values[z.label] = value;
+      continue;
+    }
     const { x, y, w, h } = z.rect;
     const candidates = scanDigits(frame, predict, z.rect).filter(d =>
       (!z.color || z.color === d.color) && Math.abs(d.x - x - w/2) < .35*w && Math.abs(d.y - y - h/2) < .32*h &&
