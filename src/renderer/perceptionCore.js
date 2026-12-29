@@ -52,7 +52,7 @@ const perceptionCore = (() => {
   // 這是額外的「沒有主播語音也可送畫面」同意；舊版同意不能推定成已同意。
   function canSendGameplayMoments(cfg, local, game) {
     return canSendMoments(cfg, local) && local.allowGameplayPictures === true
-      && cfg.gameplayMomentsSupported === true && isArena(game);
+      && cfg.gameplayMomentsSupported === true && matchesModule(game, cfg.gameModule);
   }
 
   // 一張較早的脈絡、兩張事件前、末張結果；最多四張，避免固定間隔大量上傳。
@@ -156,8 +156,22 @@ const perceptionCore = (() => {
     };
   }
 
-  function usesScoreboard(game, zones) {
-    return isArena(game) && scoreLabels.every(label => zones.some(z => z.mode === 'ocr' && z.label === label));
+  function matchesModule(game, mod) {
+    const key = v => String(v || '').normalize('NFKC').trim().toLowerCase();
+    if (mod?.profile === 'manual') return !!game && mod.names.some(n => key(n) === key(game));
+    return mod !== null && isArena(game);
+  }
+
+  function manualLineup(mine, allies, enemies, heroes, match) {
+    const split = s => [...new Set(s.split(/[、,，]/).map(n => n.trim()).filter(Boolean))];
+    const ours = [...new Set([mine, ...split(allies)])], theirs = split(enemies);
+    if (!mine || [...ours, ...theirs].some(n => !heroes.includes(n))) return null;
+    if (ours.length > 5 || theirs.length > 5) return null;
+    return { match, mine, allies: ours, enemies: theirs };
+  }
+
+  function usesScoreboard(game, zones, mod) {
+    return matchesModule(game, mod) && scoreLabels.every(label => zones.some(z => z.mode === 'ocr' && z.label === label));
   }
 
   // 至少讀到兩隊比分和一個個人數字，避免選單、地圖或圖示上的零星數字進入戰況。
@@ -194,7 +208,7 @@ const perceptionCore = (() => {
   }
 
   return { createMicReporter, createSpeechQueue, matchScene, canSendMoments, gameKey, isArena, fitScoreboard,
-    usesScoreboard, readScoreboard, scoreLabels, arenaScene, canSendGameplayMoments, selectMomentFrames, createArenaMomentTracker, createGoldTracker };
+    matchesModule, manualLineup, usesScoreboard, readScoreboard, scoreLabels, arenaScene, canSendGameplayMoments, selectMomentFrames, createArenaMomentTracker, createGoldTracker };
 })();
 
 if (typeof module !== 'undefined') module.exports = perceptionCore;

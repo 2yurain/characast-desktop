@@ -1,6 +1,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { gameKey, fitScoreboard, usesScoreboard, readScoreboard, arenaScene, scoreLabels } = require('../src/renderer/perceptionCore');
+const { matchesModule, manualLineup, gameKey, fitScoreboard, usesScoreboard, readScoreboard, arenaScene, scoreLabels } = require('../src/renderer/perceptionCore');
+
+test('自訂遊戲只接自己的分類、手動數字框和名單', () => {
+  const mod = { profile: 'manual', names: ['星港爭奪戰', 'Star Harbor'] };
+  const zones = scoreLabels.map(label => ({ label, mode: 'ocr' }));
+  assert.equal(matchesModule('star harbor', mod), true);
+  assert.equal(usesScoreboard('星港爭奪戰', zones, mod), true);
+  assert.equal(usesScoreboard('Arena of Valor', zones, mod), false);
+  assert.equal(usesScoreboard('Arena of Valor', zones, null), false);
+  const names = ['霜帆', '潮歌', '海星'];
+  assert.deepEqual(manualLineup('霜帆', '海星', '潮歌、潮歌', names, 77),
+    { match: 77, mine: '霜帆', allies: ['霜帆', '海星'], enemies: ['潮歌'] });
+  assert.equal(manualLineup('霜帆', '未知', '', names, 77), null);
+});
 
 test('傳說對決中英分類沿用舊設定，不跨遊戲使用', () => {
   for (const key of ['傳說對決', 'Garena 傳說對決', 'Arena of Valor', 'aov']) {

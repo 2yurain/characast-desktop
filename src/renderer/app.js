@@ -1558,8 +1558,8 @@ async function transcribeUtterance({ chunks, uttStart, uttEnd, epoch, transcribe
   }
   if (text.length > 1 && hasWord && !HALLUC.test(text)) {
     const arenaReview = !$('review-row').hidden && $('review-enabled').checked && _visLocalOn && _sttLocalOn
-      && perceptionCore.isArena(effectiveGame());
-    window.characast.sendStreamerSpeech(text, arenaReview);
+      && moduleReady(effectiveGame());
+    window.characast.sendStreamerSpeech(text, arenaReview, _activeModule?.profile);
     appendLog({ level: 'info', msg: `STT 🎙️ 辨識:「${text}」→ 已上雲` });
     momentFromSpeech(text, uttStart, uttEnd);   // 講到反應詞 / 剛剛很大聲 → 送畫面給 AI 看
 
@@ -1700,8 +1700,12 @@ async function syncPerception(refresh) {
   }
 
   // 當前遊戲名(刀2)→ Vision 校準用;變了就更新校準 UI
-  const g = cfg.game || '';
-  if (g !== _currentGame) {
+  const g = cfg.game || cfg.gameModule?.label || '';
+  const changedModule = JSON.stringify(_activeModule) !== JSON.stringify(cfg.gameModule);
+  _activeModule = cfg.gameModule;
+  if (g !== _currentGame || changedModule) {
+    resetLineup();
+    $('known-games').replaceChildren(...(_activeModule?.names || []).map(n => new Option('', n)));
     _currentGame = g;
     _manualGame = '';   // 分類一變就換回自動,免得忘了改回來
     _visLastHash = null;
@@ -1748,12 +1752,12 @@ async function syncPerception(refresh) {
   // --- 聲音觸發畫面判讀:桌面視覺開 AND 後台看得到畫面 AND 雲端旗標(momentsEnabled) ---
   $('moments-row').style.display = visAvail && cfg.momentsEnabled ? '' : 'none';
   $('moments-row').hidden = !visAvail || !cfg.momentsEnabled;
-  $('review-row').hidden = !visAvail || !cfg.reviewSupported || !_matchHeroes.length || !perceptionCore.isArena(effectiveGame());
+  $('review-row').hidden = !visAvail || !cfg.reviewSupported || !moduleReady(effectiveGame());
   $('review-row').style.display = $('review-row').hidden ? 'none' : '';
   const momWant = perceptionCore.canSendMoments(cfg, { allowPictures: _allowPictures, vision: _visLocalOn, speech: _sttLocalOn });
   _gameplayMomentsReady = perceptionCore.canSendGameplayMoments(cfg, { allowPictures: _allowPictures,
     allowGameplayPictures: _allowGameplayPictures, vision: _visLocalOn, speech: _sttLocalOn }, effectiveGame());
-  $('gameplay-moments-row').hidden = !cfg.gameplayMomentsSupported || !perceptionCore.isArena(effectiveGame());
+  $('gameplay-moments-row').hidden = !cfg.gameplayMomentsSupported || !moduleReady(effectiveGame());
   $('gameplay-moments-row').style.display = $('gameplay-moments-row').hidden ? 'none' : '';
   $('gameplay-moments-enabled').disabled = !_allowPictures;
   if (!_gameplayMomentsReady) _arenaMomentTracker.reset();
@@ -1823,8 +1827,8 @@ let _zoneState = {};
 let _kfDrag = null, _pendingRect = null, _pickingScores = false, _pickedGame = '';
 let _arenaRegion = null, _arenaTracker = arenaVision.createTracker(), _arenaCanvas = null;
 function autoArena(game) {
-  return perceptionCore.isArena(game) && !(_visHud[game]?.manualScores
-    && perceptionCore.usesScoreboard(game, gameZones()));
+  return moduleReady(game) && _activeModule?.profile !== 'manual' && perceptionCore.isArena(game) && !(_visHud[game]?.manualScores
+    && perceptionCore.usesScoreboard(game, gameZones(), _activeModule));
 }
 let _scoreSeen = 0, _scoreSent = 0, _scoreValue = '', _hudRevision = 0;
 function resetHud() {
@@ -1861,7 +1865,7 @@ function publishScores(scores, clearImmediately = false) {
   const value = JSON.stringify(scores);
   if (value === _scoreValue && now - _scoreSent < 5000) return;
   _scoreValue = value; _scoreSent = now;
-  window.characast.sendScoreboard(scores);
+  window.characast.sendScoreboard(scores, _activeModule?.code);
   const kda = [scores.K, scores.D, scores.A];
   $('score-live').textContent = 'KDA ' + kda.map(n => n ?? '–').join(kda.every(n => Number.isInteger(n) && n < 10) ? '' : ' / ')
     + '　人頭 ' + scores['人頭-我'] + ' 比 ' + scores['人頭-敵'];
@@ -2288,18 +2292,49 @@ function parseOcr(raw) {
   if (groups.length === 2) return groups.join(':');
   return groups.slice(0, 3).join('/');
 }
-// ---- 傳說對決這一局:選角陣容 → 開打 → 勝敗。畫面只在本機背景執行緒讀,只送英雄名和勝敗 ----
+let _activeModule, _manualMatch = 0;
+const moduleReady = game => perceptionCore.matchesModule(game, _activeModule);
+function resetLineup() {
+  _manualMatch = _matchBusy = 0;
+  _match = arenaDraft.createMatch();
+  for (const k of ['mine', 'allies', 'enemies']) $('match-' + k).value = '';
+  $('match-live').textContent = '';
+}
+function applyLineup() {
+  if (_activeModule?.profile !== 'manual' || !moduleReady(effectiveGame()) || !_visLocalOn) {
+    $('match-live').textContent = '請確認視覺開關與目前遊戲分類';
+    return;
+  }
+  const lineup = perceptionCore.manualLineup($('match-mine').value.trim(), $('match-allies').value,
+    $('match-enemies').value, _matchHeroes, _manualMatch || Date.now());
+  if (!lineup) { $('match-live').textContent = '請核對我方角色、雙方名單及人數'; return; }
+  _manualMatch = lineup.match;
+  sendLineup(lineup);
+}
+$('match-apply').onclick = applyLineup;
+for (const result of ['win', 'lose']) $('match-' + result).onclick = () => {
+  if (!_manualMatch || !_visLocalOn || !moduleReady(effectiveGame())) return;
+  window.characast.sendMatch({ kind: 'result', gameCode: _activeModule.code, match: _manualMatch, result });
+  resetLineup();
+  resetHud();
+};
+
+// ---- 專用辨識器:選角陣容 → 開打 → 勝敗。畫面只在本機背景執行緒讀,只送英雄名和勝敗 ----
 let _match = arenaDraft.createMatch(), _matchHeroes = [], _matchWorker = null, _matchBusy = 0, _matchSeq = 0;
 function setMatchHeroes(list) {
   _matchHeroes = Array.isArray(list) ? list.filter((n) => typeof n === 'string' && n).slice(0, 300) : [];
   $('match-box').hidden = !_matchHeroes.length;
+  $('match-manual').hidden = _activeModule?.profile !== 'manual';
   const box = $('match-heroes');
-  if (box.childElementCount !== _matchHeroes.length) box.replaceChildren(..._matchHeroes.map((n) => new Option('', n)));
+  if (box.childElementCount !== _matchHeroes.length || _matchHeroes.some((n, i) => box.children[i].value !== n)) {
+    resetLineup();
+    box.replaceChildren(..._matchHeroes.map((n) => new Option('', n)));
+  }
   if (!_matchHeroes.length) $('match-live').textContent = '';
 }
 function sendLineup(lineup) {
   if (!lineup) return;
-  window.characast.sendMatch({ kind: 'draft', ...lineup });
+  window.characast.sendMatch({ kind: 'draft', gameCode: _activeModule?.code, ...lineup });
   $('match-live').textContent = lineup.enemies.length ? '對面 ' + lineup.enemies.join('、') : '還沒認到對面陣容';
   if (document.activeElement !== $('match-mine')) $('match-mine').value = lineup.mine;
 }
@@ -2307,6 +2342,7 @@ $('match-mine').addEventListener('change', (e) => {
   const name = e.target.value.trim();
   if (name && !_matchHeroes.includes(name)) { $('match-live').textContent = '沒有這位英雄，請從清單選'; return; }
   e.target.blur();
+  if (_activeModule?.profile === 'manual') return applyLineup();
   sendLineup(_match.pick(name, Date.now()));
 });
 function onMatchScan({ data }) {
@@ -2319,7 +2355,7 @@ function onMatchScan({ data }) {
     sendLineup(_match.draft(data.seen, now));
   } else if (data.result && _match.waiting(now)) {
     const end = _match.result(data.result);
-    window.characast.sendMatch({ kind: 'result', ...end });
+    window.characast.sendMatch({ kind: 'result', gameCode: _activeModule?.code, ...end });
     const label = data.result === 'win' ? '勝利' : '失敗';
     $('match-live').textContent = '上一局' + label;
     $('match-mine').value = '';
@@ -2366,7 +2402,7 @@ function scanArena(frame, automatic) {
     _scoreSent = 0;
     _arenaMomentTracker.reset();
     $('score-live').textContent = '雙方經濟 ' + panel.pair;
-    window.characast.sendStreamerVision('雙方經濟:' + panel.pair);
+    window.characast.sendStreamerVision('雙方經濟:' + panel.pair, _activeModule?.code);
     return true;
   }
   if (!automatic) return false;
@@ -2396,7 +2432,7 @@ async function ocrTick(scoreOnly = false) {
   _ocrBusy = true;
   const epoch = _visEpoch;
   const revision = _hudRevision;
-  const grouped = perceptionCore.usesScoreboard(game, zones);
+  const grouped = perceptionCore.usesScoreboard(game, zones, _activeModule);
   const values = {};
   let scanning = automatic;
   try {
@@ -2408,8 +2444,9 @@ async function ocrTick(scoreOnly = false) {
     }
     const frame = await _loadImage(shot);
     if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
-    const panel = perceptionCore.isArena(game) && scanArena(frame, automatic);
-    if (perceptionCore.isArena(game) && !panel && !scoreOnly) scanMatch(frame);
+    const detector = moduleReady(game) && _activeModule?.profile !== 'manual' && perceptionCore.isArena(game);
+    const panel = detector && scanArena(frame, automatic);
+    if (detector && !panel && !scoreOnly) scanMatch(frame);
     scanning = false;
     if (scoreOnly) return;
     // 傳說對決無額外自訂欄位時，完全不需要下載通用 OCR。
@@ -2424,7 +2461,7 @@ async function ocrTick(scoreOnly = false) {
       catch (e) { appendLog({ level: 'warn', msg: `Vision 🔢 ${z.label}:辨識失敗 ${e.message || e}` }); continue; }
       if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame()) return;
       const field = grouped && perceptionCore.scoreLabels.includes(z.label);
-      if (perceptionCore.isArena(game) && ['我方經濟', '敵方經濟'].includes(z.label)) {
+      if (moduleReady(game) && ['我方經濟', '敵方經濟'].includes(z.label)) {
         values[z.label] = raw;
         continue;
       }
@@ -2446,7 +2483,7 @@ async function ocrTick(scoreOnly = false) {
       appendLog({ level: 'info', msg: `Vision 🔢 ${z.label}:「${best}」→ 已上雲 ✓` });
     }
     const gold = panel ? null : readGold(values, Date.now());
-    if (gold) window.characast.sendStreamerVision('雙方經濟:' + gold);
+    if (gold) window.characast.sendStreamerVision('雙方經濟:' + gold, _activeModule?.code);
     if (grouped && !panel) publishScores(perceptionCore.readScoreboard(values));
   } catch (e) {
     if (scanning && revision === _hudRevision && epoch === _visEpoch && game === effectiveGame()) clearArenaReading();
@@ -2461,18 +2498,19 @@ function renderZoneList() {
   box.innerHTML = '';
   const zones = gameZones();
   const game = effectiveGame();
-  const ready = perceptionCore.usesScoreboard(game, zones);
-  $('score-panel').hidden = Boolean(game && !perceptionCore.isArena(game));
-  $('score-mode').hidden = !ready;
+  const ready = perceptionCore.usesScoreboard(game, zones, _activeModule);
+  $('score-panel').hidden = !moduleReady(game);
+  $('score-mode').hidden = !ready || _activeModule?.profile === 'manual';
   $('score-mode').value = ready && !autoArena(game) ? 'manual' : 'auto';
+  $('score-align').hidden = _activeModule?.profile === 'manual';
   $('score-align').textContent = ready ? '重畫框位' : '手動框選';
-  $('score-info').textContent = !game ? '選擇傳說對決後，進入對戰就會自動定位。'
+  $('score-info').textContent = !game ? '請先選擇遊戲'
     : autoArena(game) ? '自動辨識遊戲區、個人 KDA 與雙方人頭。'
-      : '目前使用手動框位。切回自動定位會保留這組設定。';
+      : '請用「讀數字」分別框選並命名為「人頭-我」「人頭-敵」「K」「D」「A」。經濟可另設「我方經濟」「敵方經濟」。';
   if (perceptionCore.isArena(game)) $('score-info').textContent += ' 打開戰績面板約 2～3 秒會自動讀雙方總經濟。若無法辨識，可各框選一個「讀數字」區域，命名為「我方經濟」和「敵方經濟」。只支援完整整數，兩欄須同時顯示至少兩次掃描。';
   $('zone-count').textContent = '已設定的區域（' + zones.length + '）';
   $('kf-hint').textContent = '';
-  if (!_scoreValue) $('score-live').textContent = perceptionCore.isArena(game) && _visTier ? '等待計分板' : '';
+  if (!_scoreValue) $('score-live').textContent = moduleReady(game) && _visTier ? '等待計分板' : '';
   for (const z of zones) {
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px';
@@ -2496,7 +2534,7 @@ function renderZoneList() {
 }
 $('score-mode').addEventListener('change', async e => {
   const game = effectiveGame();
-  if (!perceptionCore.usesScoreboard(game, gameZones())) return;
+  if (!perceptionCore.usesScoreboard(game, gameZones(), _activeModule)) return;
   _visHud[game].manualScores = e.target.value === 'manual';
   resetHud();
   renderZoneList();
@@ -2506,10 +2544,7 @@ $('score-mode').addEventListener('change', async e => {
 $('score-align').addEventListener('click', () => beginPick(true));
 $('kf-pick-btn').addEventListener('click', () => beginPick(false));
 async function beginPick(scores) {
-  if (scores && !effectiveGame()) {
-    _manualGame = 'Arena of Valor';
-    updateCalUI();
-  }
+  if (scores && !moduleReady(effectiveGame())) return;
   const game = effectiveGame();
   if (!game) { setKfHint('先在上面填遊戲名'); return; }
   setKfHint('擷取畫面中…');
@@ -2556,7 +2591,7 @@ window.addEventListener('mouseup', (e) => {
 });
 $('score-save').addEventListener('click', async () => {
   const game = effectiveGame();
-  if (!_pendingRect || !_pickingScores || game !== _pickedGame || !perceptionCore.isArena(game)) return;
+  if (!_pendingRect || !_pickingScores || game !== _pickedGame || !moduleReady(game)) return;
   const zones = perceptionCore.fitScoreboard(gameZones(), _pendingRect);
   if (!zones) { setKfHint('請框入整排比分，並確認沒有超過 12 個區域。'); return; }
   const hud = { ..._visHud, [game]: { zones, manualScores: true } };

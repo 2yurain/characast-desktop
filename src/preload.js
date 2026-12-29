@@ -47,7 +47,7 @@ contextBridge.exposeInMainWorld('characast', {
   pinReplies: (pin) => ipcRenderer.send('replies:pin', pin),
   requestReplies: () => ipcRenderer.send('replies:request'),
   onReplies: (cb) => ipcRenderer.on('replies:update', (_e, msg) => cb(msg)),
-  sendStreamerSpeech: (text, review) => ipcRenderer.send('streamer:speech', text, review === true),
+  sendStreamerSpeech: (text, review, profile) => ipcRenderer.send('streamer:speech', text, review === true, profile),
   // 歌唱音準:本場累計聚合 → main → cloud(成長報告 B 維度;低頻)
   sendPitchStats: (stats) => ipcRenderer.send('streamer:pitch', stats),
   // 歌唱陪練:上傳一段清唱 WAV(ArrayBuffer)→ main HTTP → cloud Gemini,回 { ok, text, song }
@@ -63,10 +63,10 @@ contextBridge.exposeInMainWorld('characast', {
   songQueueAction: (action) => ipcRenderer.invoke('songqueue:action', action),
   // Vision:跟 main 要 OBS 目前畫面縮圖(base64);CLIP 看完的短描述 → main → cloud
   getObsScreenshot: (opts) => ipcRenderer.invoke('obs:screenshot', opts),
-  sendScoreboard: (scores) => ipcRenderer.send('streamer:scoreboard', scores),
+  sendScoreboard: (scores, code) => ipcRenderer.send('streamer:scoreboard', scores, code),
   sendReaction: () => ipcRenderer.send('streamer:reaction'),
   sendMatch: (event) => ipcRenderer.send('streamer:match', event),
-  sendStreamerVision: (text) => ipcRenderer.send('streamer:vision', text),
+  sendStreamerVision: (text, code) => ipcRenderer.send('streamer:vision', text, code),
   // 聲音觸發畫面判讀:主播有反應時,把反應前後幾張畫面 → main → cloud(只在觸發時送)
   sendVisionMoment: (payload) => ipcRenderer.send('streamer:moment', payload),
   onLog: (cb) => {

@@ -82,7 +82,7 @@ const replayMoments = (() => {
 })();
 if (typeof module !== 'undefined') module.exports = replayMoments;
 
-async function sampleReplay(url) {
+async function sampleReplay(url, manual = false) {
   const video = document.createElement('video');
   video.muted = true;
   const waitFor = event => new Promise((resolve, reject) => {
@@ -113,8 +113,8 @@ async function sampleReplay(url) {
     await seeked;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const result = arenaVision.inspect(image);
-    const panel = arenaGold.inspect(image);
+    const result = manual ? null : arenaVision.inspect(image);
+    const panel = manual ? null : arenaGold.inspect(image);
     const box = result?.rect;
     if (box && box.w >= .45 && box.h >= .35 && box.x >= 0 && box.y >= 0
       && box.w + box.x <= 1.001 && box.h + box.y <= 1.001) rect = box;
@@ -127,7 +127,7 @@ async function sampleReplay(url) {
     let img = output.toDataURL('image/jpeg', .89);
     if (img.length > 600000) img = output.toDataURL('image/jpeg', .68);
     if (img.length > 600000) continue;
-    samples.push({ t, img, event: replayBanner.inspect(image, rect), kda: replayMoments.kda(result),
+    samples.push({ t, img, event: manual ? null : replayBanner.inspect(image, rect), kda: replayMoments.kda(result),
       clear: result?.readings.slice(2).every(r => r.similarity > .8 && r.margin > .05),
       gold: panel?.confidence >= .70 ? panel.pair : null });
   }

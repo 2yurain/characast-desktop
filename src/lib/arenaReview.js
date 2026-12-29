@@ -5,7 +5,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const fs = require('node:fs/promises');
 
-async function sampleFile(file) {
+async function sampleFile(file, manual = false) {
   if (typeof file !== 'string' || !path.isAbsolute(file) || /^[\\/]{2}/.test(file)
     || !/\.(mp4|mkv|mov|webm|m4v)$/i.test(file)) return [];
   const stat = await fs.lstat(file);
@@ -19,7 +19,7 @@ async function sampleFile(file) {
   try {
     const load = async () => {
       await win.loadFile(path.join(__dirname, '../renderer/replayFrames.html'));
-      return win.webContents.executeJavaScript('sampleReplay(' + JSON.stringify(pathToFileURL(file).href) + ')');
+      return win.webContents.executeJavaScript('sampleReplay(' + JSON.stringify(pathToFileURL(file).href) + ',' + Boolean(manual) + ')');
     };
     return await Promise.race([load(), new Promise(resolve => { timer = setTimeout(() => resolve([]), 7000); })]);
   } finally {
@@ -31,9 +31,9 @@ async function sampleFile(file) {
 // 每段口令配一個一次性識別碼，只允許同一連線、同一台電腦回應。
 function createReview({ obs, allowed, connection, sample = sampleFile, now = Date.now }) {
   let pending, busy = false;
-  function offer(text) {
+  function offer(text, profile) {
     if (busy || !allowed() || !/波/.test(text) || !/(?:回放|回看|點評|評價|分析|復盤|我打[得的]|怎麼打的)/.test(text.replace(/\s/g, ''))) return;
-    pending = { id: randomUUID(), at: now(), socket: connection() };
+    pending = { manual: profile === 'manual', id: randomUUID(), at: now(), socket: connection() };
     return pending.id;
   }
   async function capture(id) {
@@ -45,7 +45,7 @@ function createReview({ obs, allowed, connection, sample = sampleFile, now = Dat
     try {
       const saved = await obs.saveReplay('戰況點評', '');
       if (!saved.ok || !valid()) return { ok: false, reason: saved.reason || 'cancelled' };
-      const frames = await sample(saved.path);
+      const frames = await sample(saved.path, entry.manual);
       if (!valid() || frames.length < 2) return { ok: false, reason: 'no_frames' };
       return { ok: true, frames: frames.slice(0, 4).map(({ t, img, kda, gold, event }) => ({
         t, img, ...(kda && { kda }), ...(gold && { gold }), ...(event && { event }),

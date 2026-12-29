@@ -334,10 +334,10 @@ const review = require('./lib/arenaReview').createReview({
   allowed: () => cloud.isConnected() && settings.get('allowReplayReview') === true
     && settings.get('vision')?.enabled !== false && settings.get('stt')?.enabled !== false,
 });
-ipcMain.on('streamer:speech', (_e, text, activeArena) => {
+ipcMain.on('streamer:speech', (_e, text, activeArena, profile) => {
   const t = String(text || '').trim();
   if (!t || !cloud.isConnected()) return;
-  const reviewId = activeArena === true ? review.offer(t) : undefined;
+  const reviewId = activeArena === true ? review.offer(t, profile) : undefined;
   cloud.send({ type: 'streamer.speech', text: t.slice(0, 300), reviewId });
 });
 // 歌唱音準:renderer 定期送「本場累計音準聚合」→ 轉給 cloud(成長報告 B 維度;沒連上就丟棄)
@@ -469,18 +469,18 @@ ipcMain.handle('obs:screenshot', async (_e, opts) => {
   catch { return null; }
 });
 // Vision:桌面端看圖(CLIP)後的短場景描述 → 轉給 cloud
-ipcMain.on('streamer:vision', (_e, text) => {
+ipcMain.on('streamer:vision', (_e, text, gameCode) => {
   const t = String(text || '').trim();
   if (!t || !cloud.isConnected()) return;
-  cloud.send({ type: 'streamer.vision', text: t.slice(0, 200) });
+  cloud.send({ type: 'streamer.vision', gameCode, text: t.slice(0, 200) });
 });
 
-ipcMain.on('streamer:scoreboard', (_e, scores) => {
+ipcMain.on('streamer:scoreboard', (_e, scores, gameCode) => {
   if (!cloud.isConnected() || (scores && settings.get('vision')?.enabled === false)) return;
-  cloud.send({ type: 'streamer.scoreboard', scores });
+  cloud.send({ type: 'streamer.scoreboard', gameCode, scores });
 });
 
-// 傳說對決這局的陣容、開打與勝敗。只有英雄名和短文字,沒有畫面
+// 遊戲模組這局的陣容、開打與勝敗。只有英雄名和短文字,沒有畫面
 // 主播喊出聲:只送「有喊」這件事,不送聲音和內容
 ipcMain.on('streamer:reaction', () => { if (cloud.isConnected() && settings.get('stt')?.enabled !== false) cloud.send({ type: 'streamer.reaction' }); });
 // 斷線期間的選角只留最後一筆，限原配對短暫重連補送。結算、新配對或解除配對即丟棄。

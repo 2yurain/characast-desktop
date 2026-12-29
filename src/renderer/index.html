@@ -84,7 +84,13 @@
 
     <div class="tab-scroll">
     <div class="tab-pane howto active" data-tab="replies">
-      <div id="match-box" hidden><strong>這一局</strong><label>我玩 <input id="match-mine" list="match-heroes" maxlength="12" placeholder="自動辨識，可自己選"></label><datalist id="match-heroes"></datalist><div id="match-live" aria-live="polite"></div></div>
+      <div id="match-box" hidden><strong>這一局</strong><label>我玩 <input id="match-mine" list="match-heroes" maxlength="24" placeholder="自動辨識，可自己選"></label><datalist id="match-heroes"></datalist><div id="match-manual" hidden>
+        <label>隊友 <input id="match-allies" placeholder="用頓號分隔，最多 4 位"></label>
+        <label>對手 <input id="match-enemies" placeholder="用頓號分隔，最多 5 位"></label>
+        <button id="match-apply" type="button">套用陣容</button>
+        <button id="match-win" type="button">本局勝利</button>
+        <button id="match-lose" type="button">本局落敗</button>
+      </div><div id="match-live" aria-live="polite"></div></div>
       <div class="reply-head">
         <h2>即時回覆</h2>
         <span id="reply-status" class="hint">等待連線</span>
@@ -356,10 +362,10 @@
           <input id="moments-enabled" type="checkbox"> <span>有語音反應時，允許傳送最多 4 張 OBS 畫面給雲端模型</span>
         </label>
         <label class="check-row" id="gameplay-moments-row" hidden>
-          <input id="gameplay-moments-enabled" type="checkbox"> <span>實驗：傳說對決有戰況變化時，就算沒有語音反應也允許傳送最多 4 張 OBS 畫面給雲端模型複核（須同時開啟上方畫面同意與戰況評論；只接話，不自動剪輯）</span>
+          <input id="gameplay-moments-enabled" type="checkbox"> <span>實驗：支援的遊戲有戰況變化時，就算沒有語音反應也允許傳送最多 4 張 OBS 畫面給雲端模型複核（須同時開啟上方畫面同意與戰況評論；只接話，不自動剪輯）</span>
         </label>
         <label class="check-row" id="review-row" hidden>
-          <input id="review-enabled" type="checkbox"> <span>傳說對決回放點評。直播時，喊角色的召喚詞加「點評剛剛那波」才會儲存 OBS 重播，從最後 20 秒挑出最多 4 張畫面，連同讀到的個人 KDA、雙方經濟送給雲端模型。影片留在本機，需啟動重播緩衝。「給點反應」只看戰績。</span>
+          <input id="review-enabled" type="checkbox"> <span>遊戲回放點評。直播時，喊角色的召喚詞加「點評剛剛那波」才會儲存 OBS 重播，從最後 20 秒挑出最多 4 張畫面，連同讀到的個人 KDA、雙方經濟送給雲端模型。影片留在本機，需啟動重播緩衝。「給點反應」只看戰績。</span>
         </label>
         <div id="combat-panel" hidden>
           <label class="check-row"><input id="combat-enabled" type="checkbox"><span>戰況陪伴（低干擾）</span></label>
@@ -385,7 +391,7 @@
           <div id="cal-game-hint" class="hint" style="margin:4px 0 8px">　</div>
           <div id="score-panel" style="background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0 12px">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <strong style="flex:1;min-width:135px">傳說對決計分板</strong>
+              <strong style="flex:1;min-width:135px">遊戲計分板</strong>
               <select id="score-mode" aria-label="計分板辨識方式" style="width:auto;margin:0" hidden>
                 <option value="auto">自動定位</option>
                 <option value="manual">使用手動框位</option>
