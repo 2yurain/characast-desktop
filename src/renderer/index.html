@@ -9,6 +9,7 @@
       content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://huggingface.co https://*.hf.co; media-src 'self' data: blob:; font-src 'self'; connect-src 'self' data: blob: https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self' blob:; child-src blob:; base-uri 'none'; form-action 'none'">
 <title>CharaCast Desktop</title>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="spectator.css">
 </head>
 <body>
 
@@ -85,6 +86,38 @@
 
     <div class="tab-scroll">
     <div class="tab-pane howto active" data-tab="replies">
+      <details id="watch" hidden>
+        <summary>離線觀戰測試 <span id="watch-badge">管理員</span></summary>
+        <div class="watch-wrap">
+          <div id="watch-settings">
+            <div class="watch-grid">
+              <label>遊戲模組<select id="watch-game"></select></label>
+              <label>畫面來源<select id="watch-source"><option value="obs">OBS 目前輸出</option><option value="window">選擇直播視窗…</option></select></label>
+            </div>
+            <div id="watch-picker" hidden><select id="watch-window" aria-label="直播視窗"></select><button class="ghost" id="watch-refresh">重整</button></div>
+            <p id="watch-help">取得同意後再開始。畫面只在本機辨識，僅數字與公告代碼傳到 CharaCast，暫停本機正式感知。</p>
+            <label class="watch-check"><input type="checkbox" id="watch-ai">讓 AI 選句（匿名戰況傳給 Anthropic，使用對話額度）</label>
+          </div>
+          <label class="watch-check" id="watch-disk"><input type="checkbox" id="watch-save">真的儲存 OBS 重播，包含目前輸出及音訊</label>
+          <p id="watch-source-tip"></p>
+          <div class="watch-actions">
+            <button id="watch-start">開始觀戰</button>
+            <button id="watch-review" hidden>點評剛剛那波</button>
+            <button id="watch-stop" class="danger" hidden>停止觀戰</button>
+            <button id="watch-resume" class="ghost" hidden>恢復正式感知</button>
+          </div>
+          <p role="status" id="watch-status"></p>
+          <section id="watch-data" hidden>
+            <div class="watch-metrics">
+              <div>個人 KDA<strong id="watch-kda">—</strong></div>
+              <div>雙方經濟<strong id="watch-gold">—</strong></div>
+              <div>剪輯候選<strong id="watch-count">0</strong></div>
+            </div>
+            <p id="watch-read"></p>
+            <ol aria-label="觀戰紀錄" id="watch-list"></ol>
+          </section>
+        </div>
+      </details>
       <div id="match-box" hidden><strong>這一局</strong><label>我玩 <input id="match-mine" list="match-heroes" maxlength="24" placeholder="自動辨識，可自己選"></label><datalist id="match-heroes"></datalist><div id="match-manual" hidden>
         <label>隊友 <input id="match-allies" placeholder="用頓號分隔，最多 4 位"></label>
         <label>對手 <input id="match-enemies" placeholder="用頓號分隔，最多 5 位"></label>
@@ -456,6 +489,9 @@
 <script src="arenaGold.js"></script>
 <script src="arenaVision.js"></script>
 <script src="arenaDraft.js"></script>
+<script src="replayBanner.js"></script>
+<script src="spectatorReader.js"></script>
+<script src="spectator.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

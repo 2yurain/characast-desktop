@@ -9,6 +9,7 @@ const path = require('path');
 const settings = require('./lib/settings');
 const { clampZoom, nextZoom } = require('./lib/zoom');
 const { CloudClient } = require('./lib/cloudClient');
+const { createSpectatorController } = require('./lib/spectator');
 const { LiveControls } = require('./lib/liveControls');
 const { NowPlayingWatcher } = require('./lib/nowPlayingWatcher');
 const { ObsClient } = require('./lib/obsClient');
@@ -25,6 +26,28 @@ const npWatcher = new NowPlayingWatcher();
 const nowPlayingStatus = () => ({ enabled: settings.get('nowPlaying') === true, supported: process.platform === 'win32', current: npWatcher.current });
 let relay = null;
 let mainWindow = null;
+cloud.spectatorPaused = settings.get('spectatorPaused') === true;
+const spectator = createSpectatorController({
+  cloud, obs, notify: event => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('spectator:event', event);
+  },
+  pause: value => {
+    pendingDraft = null;
+    cloud.spectatorPaused = value;
+    settings.set('spectatorPaused', value);
+  },
+});
+ipcMain.handle('spectator:command', async (event, data) => {
+  if (event.sender !== mainWindow?.webContents || !data) return false;
+  if (data.action === 'paused') return !!cloud.spectatorPaused;
+  if (data.action === 'windows') {
+    const cfg = await cloud.requestPerceptionConfig(8000);
+    if (!cfg?.spectatorAdmin || !cfg.visionEnabled) return [];
+    const list = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } });
+    return list.filter(w => w.name && w.name !== mainWindow?.getTitle()).map(({ name, id }) => ({ name, id }));
+  }
+  return spectator.command(data);
+});
 
 // log buffer(renderer 連上後一次給最近 200 條)
 const LOG_BUFFER_MAX = 200;
@@ -64,6 +87,9 @@ function createWindow() {
     autoHideMenuBar: true,
   });
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  mainWindow.webContents.on('render-process-gone', () => spectator.stop('offline'));
+  mainWindow.webContents.on('did-start-loading', () => spectator.stop('offline'));
+  mainWindow.on('closed', () => spectator.stop('manual'));
   // 視窗大小/位置變動 → debounce 存起來(最大化時不存,避免還原成怪尺寸)
   let _boundsTimer = null;
   const saveBounds = () => {
@@ -486,6 +512,7 @@ ipcMain.on('streamer:reaction', () => { if (cloud.isConnected() && settings.get(
 // 斷線期間的選角只留最後一筆，限原配對短暫重連補送。結算、新配對或解除配對即丟棄。
 let pendingDraft = null;
 ipcMain.on('streamer:match', (_e, event) => {
+  if (cloud.spectatorPaused) return;
   pendingDraft = null;
   if (!event || settings.get('vision')?.enabled === false) return;
   if (!cloud.isConnected()) {
@@ -776,6 +803,7 @@ app.on('window-all-closed', () => {
 
 app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('before-quit', () => {
+  spectator.stop('manual');
   npWatcher.stop();
   try { cloud.disconnect(); } catch {}
   try { obs.disconnect(); } catch {}

@@ -1445,6 +1445,7 @@ let _sttLocalOn = true;   // 桌面端開關(跟後台 AI 感知 AND);預設開,
 function setSttHint(msg) { const h = $('stt-hint'); if (h) h.textContent = msg; }
 
 async function startStt(tier) {
+  if (spectatorUI.paused()) return;
   if (_sttStarting || _sttTier) return;
   _sttStarting = true;
   const epoch = ++_sttEpoch;
@@ -1698,6 +1699,8 @@ async function syncPerception(refresh) {
   let cfg;
   try { cfg = await window.characast.getPerceptionConfig(refresh === true); } catch { cfg = null; }
   if (!cfg) return false;                                     // 雲端還沒連上 → 下次再試
+  spectatorUI.configure(cfg);
+  if (spectatorUI.paused()) return true;
   const tier = cfg.perfTier || 'medium';
 
   // 診斷:雲端回的設定變了就記一行 → 看後台改的有沒有真的傳到這台、是哪個帳號
@@ -1910,6 +1913,7 @@ function publishScores(scores, clearImmediately = false) {
 function setVisHint(msg) { const h = $('vision-hint'); if (h) h.textContent = msg; }
 
 async function startVision(tier) {
+  if (spectatorUI.paused()) return;
   if (_visStarting || _visTier) return;
   _visStarting = true;
   const epoch = ++_visEpoch;
@@ -2670,6 +2674,7 @@ window.characast.onStatus((s) => {
     setTimeout(syncPerception, 1500);
   }
   if (!authed) {
+    spectatorUI.disconnect();
     combatActive = false;
     micReporter.note(null);
     $('combat-panel').hidden = true;

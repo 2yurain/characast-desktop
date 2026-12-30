@@ -62,6 +62,8 @@ class CloudClient extends EventEmitter {
   }
 
   send(msg) {
+    // 觀戰暫停整條正式感知通道，包含切換前還在背景解碼的結果。
+    if (this.spectatorPaused && /^(streamer\.|vision\.|resonance$|nowplaying$|mic\.state$|obs\.scene_changed$)/.test(msg.type)) return false;
     if (!this.ws || this.ws.readyState !== 1) return false;
     try { this.ws.send(JSON.stringify(msg)); return true; }
     catch { return false; }
@@ -169,6 +171,10 @@ class CloudClient extends EventEmitter {
     }
     if (msg.type === 'ping') {
       this.send({ type: 'pong' });
+      return;
+    }
+    if (this.spectatorPaused && ['clip.replay', 'arena.review'].includes(msg.type)) {
+      if (msg.requestId) this.send({ type: 'clip.result', requestId: msg.requestId, ok: false, reason: 'spectator' });
       return;
     }
     // Dispatch — main 訂閱

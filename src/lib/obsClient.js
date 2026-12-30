@@ -147,12 +147,33 @@ class ObsClient extends EventEmitter {
    * 截「目前節目場景」一張縮圖(= 觀眾看到的畫面),給 Vision 用。
    * 回 base64 data URL(image/jpeg)或 null。預設縮到 ~640px、低畫質(夠 CLIP 分類)。
    */
-  async getScreenshot({ width = 640, quality = 50 } = {}) {
+  async spectatorState(checkLength = false) {
+    if (!this.connected || !this.obs) return {};
+    const [status, scene, replay] = await Promise.all([
+      this.obs.call('GetStreamStatus'), this.getCurrentScene(),
+      this.obs.call('GetReplayBufferStatus').catch(() => null),
+    ]);
+    let seconds;
+    if (checkLength && replay?.outputActive) {
+      const param = async (parameterCategory, parameterName) => {
+        const r = await this.obs.call('GetProfileParameter', { parameterCategory, parameterName });
+        return r.parameterValue ?? r.defaultParameterValue;
+      };
+      const mode = await param('Output', 'Mode');
+      if (['Advanced', 'Simple'].includes(mode)) {
+        const length = Number(await param(mode === 'Advanced' ? 'AdvOut' : 'SimpleOutput', 'RecRBTime'));
+        if (Number.isInteger(length) && length > 0 && length <= 10800) seconds = length;
+      }
+    }
+    return { offline: status.outputActive === false, scene, buffer: replay?.outputActive === true, seconds };
+  }
+
+  async getScreenshot({ width = 640, quality = 50, expectedScene } = {}) {
     if (!this.connected || !this.obs) return null;
     try {
       const cur = await this.obs.call('GetCurrentProgramScene');
       const sourceName = cur.currentProgramSceneName || cur.sceneName;
-      if (!sourceName) return null;
+      if (!sourceName || (expectedScene && expectedScene !== sourceName)) return null;
       const r = await this.obs.call('GetSourceScreenshot', {
         sourceName,
         imageFormat: 'jpg',
@@ -186,7 +207,7 @@ class ObsClient extends EventEmitter {
    * category/requester 會加進檔名(參照舊作法,剪輯時帶類別),OBS 本身 SaveReplayBuffer
    * 不能指定檔名,所以存完拿到路徑後在同資料夾改名:「[類別] 原檔名」(失敗就保留原檔)。
    */
-  async saveReplay(category, requester) {
+  async saveReplay(category, requester, spectator) {
     if (!this.connected || !this.obs) return { ok: false, reason: 'obs_offline' };
     if (this._savingReplay) return { ok: false, reason: 'replay_busy' };
     this._savingReplay = true;
@@ -201,6 +222,7 @@ class ObsClient extends EventEmitter {
       const st = await bounded(obs.call('GetReplayBufferStatus').catch(() => null));
       if (st === timedOut) return { ok: false, reason: 'timeout' };
       if (!this.connected || this.obs !== obs) return { ok: false, reason: 'obs_offline' };
+      if (spectator && !st?.outputActive) return { ok: false, reason: 'buffer' };
       if (st && !st.outputActive) {
         const started = await bounded(this.startReplayBuffer());
         if (started === timedOut) return { ok: false, reason: 'timeout' };
@@ -209,6 +231,12 @@ class ObsClient extends EventEmitter {
         return { ok: false, reason: 'replay_warming', msg: '重播緩衝剛開始跑,過幾秒再喊一次就剪得到' };
       }
       // SaveReplayBuffer 的回應早於寫檔，立即讀最後一次重播可能改到上一段。
+      if (spectator) {
+        const state = await bounded(this.spectatorState(true));
+        if (!state.offline || !state.buffer || state.scene !== spectator.scene || this.obs !== obs || !spectator.guard(state.seconds)) {
+          return { ok: false, reason: 'stale' };
+        }
+      }
       const saved = new Promise(resolve => {
         onSaved = event => resolve(event?.savedReplayPath || null);
         obs.on('ReplayBufferSaved', onSaved);

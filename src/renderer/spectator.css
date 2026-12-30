@@ -1,0 +1,24 @@
+#watch { background:var(--panel-2); border:1px solid var(--rule); border-radius:12px; margin:0 0 12px; font-size:13px; color:var(--text-dim) }
+#watch [hidden], #watch[hidden] { display:none !important }
+#watch summary { padding:12px 14px; font-size:14px; color:var(--text); font-weight:650; cursor:pointer }
+#watch-badge { float:right; background:var(--bg); color:var(--accent-2); font-size:11px; padding:3px 9px; border-radius:12px }
+#watch[data-running] { border-color:var(--ok) }
+#watch[data-running] #watch-badge { color:var(--ok) }
+.watch-wrap { padding:0 14px 12px; line-height:1.55 }
+.watch-grid, .watch-actions, #watch-picker, .watch-metrics { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.watch-grid label, #watch-picker select { flex:1 1 134px; min-width:0; margin:0 }
+#watch select { margin-top:4px; font-size:13px; width:100% }
+#watch p { margin:7px 0; font-size:12px; color:var(--text-mute); overflow-wrap:anywhere }
+#watch p:empty { display:none }
+#watch .watch-check { display:flex; gap:7px; align-items:flex-start; margin:6px 0; font-size:13px }
+#watch input[type=checkbox] { margin:3px 0; width:15px; height:15px; flex:0 0 15px; accent-color:var(--accent) }
+#watch button { margin:4px 0 0; padding:8px 14px; width:auto; font-size:13px }
+#watch #watch-status { color:var(--accent-2) }
+.watch-metrics { padding:10px 11px; background:var(--bg); border-radius:9px; font-size:11px; color:var(--text-mute); justify-content:space-between }
+.watch-metrics strong { display:block; color:var(--text); font-size:15px; font-variant-numeric:tabular-nums }
+#watch-count { color:var(--accent) }
+#watch-list { padding:0; margin:0; max-height:210px; overflow:auto; list-style:none }
+#watch-list li { display:grid; grid-template-columns:auto 1fr; gap:9px; padding:8px 0; border-top:1px solid var(--rule); font-size:13px; overflow-wrap:anywhere }
+#watch-list time { font-size:11px; color:var(--text-mute); font-variant-numeric:tabular-nums }
+#watch-list b { color:var(--accent-2); margin-right:6px; font-size:12px }
+#watch-list .watch-clip b { color:var(--accent) }
