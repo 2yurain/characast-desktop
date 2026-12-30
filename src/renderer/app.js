@@ -82,7 +82,7 @@ $('reply-pin').onclick = () => {
   $('reply-pin').textContent = pin ? '取消置頂' : '視窗置頂';
 };
 
-// ============== 直播開關(AI 回應 / AI 語音)==============
+// ============== 直播開關(AI 回應 / AI 語音 / 台前台後)==============
 // 狀態以雲端為準:按下去先顯示切換中,收到確認才變,網頁後台那邊按了這裡也會跟著變。
 function drawControls(view) {
   const { state, pending, failed, hotkeys = {} } = view || {};
@@ -97,9 +97,17 @@ function drawControls(view) {
     b.querySelector('b').textContent = !state ? '等待連線' : pending === key ? '切換中' : textOnly ? '僅文字' : on ? '開啟中' : '已關閉';
     b.querySelector('small').hidden = hotkeys[key] === false;
   }
+  // 台前 / 台後是兩種正常模式,不是開關壞掉:台後不用紅色警示
+  const sb = $('lc-stage'), stage = state?.stage;
+  sb.disabled = !stage || Boolean(pending);
+  sb.classList.toggle('on', stage === 'front');
+  sb.classList.toggle('backstage', stage === 'back');
+  sb.setAttribute('aria-pressed', String(stage === 'front'));
+  sb.querySelector('b').textContent = !state ? '等待連線' : !stage ? '雲端未支援' : pending === 'stage' ? '切換中' : stage === 'front' ? '台前' : '台後';
+  sb.querySelector('small').hidden = hotkeys.stage === false;
   $('lc-msg').textContent = failed ? '沒有切換成功，請再按一次' : '';
 }
-for (const key of ['ai', 'voice']) $('lc-' + key).onclick = () => window.characast.toggleControl(key);
+for (const key of ['ai', 'voice', 'stage']) $('lc-' + key).onclick = () => window.characast.toggleControl(key);
 window.characast.onControls?.(drawControls);
 window.characast.getControls?.().then(drawControls);
 

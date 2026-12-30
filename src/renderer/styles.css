@@ -256,6 +256,8 @@ button.hint-link:hover { background: none; color: #ffbd99 }
 .live-toggle.on b { color: var(--ok) }
 .live-toggle.off { background: #3a2026; border-color: #a34b58 }
 .live-toggle.off b { color: #ff8f9c }
+.live-toggle.backstage { background: var(--panel-2) }
+.live-toggle.backstage b { color: var(--text) }
 #lc-msg { flex: none; margin: 0 0 6px }
 #lc-msg:empty { display: none }
 #match-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; background: var(--panel-2); border-radius: 7px; padding: 6px 10px; margin-bottom: 8px; font-size: 13px }

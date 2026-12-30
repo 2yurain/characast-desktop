@@ -302,7 +302,7 @@ ipcMain.handle('combat:settings', async (_e, action) => {
 });
 
 // 直播開關:按鈕和全域快捷鍵都走 controls.toggle,狀態以雲端回報為準
-const HOTKEYS = { ai: 'Control+Shift+F9', voice: 'Control+Shift+F10' };
+const HOTKEYS = { ai: 'Control+Shift+F9', voice: 'Control+Shift+F10', stage: 'Control+Shift+F11' };
 const hotkeyReady = {};
 const controlsView = () => ({ ...controls.view(), hotkeys: hotkeyReady });
 controls.on('change', () => {

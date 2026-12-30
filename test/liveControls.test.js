@@ -41,7 +41,7 @@ test('雲端說失敗就維持原狀，並標示沒切成功', () => {
   state();
   controls.toggle('ai');
   cloud.emit('message', { type: 'controls.failed' });
-  assert.deepEqual(controls.view(), { state: { ai: true, voice: true, voiceMode: 'avatar' }, pending: null, failed: true });
+  assert.deepEqual(controls.view(), { state: { ai: true, voice: true, voiceMode: 'avatar', stage: null }, pending: null, failed: true });
 });
 
 test('6 秒沒回應就解除等待，再問一次實際狀態', t => {
@@ -62,4 +62,19 @@ test('斷線後狀態變未知，僅文字時不能開語音', () => {
   cloud.emit('status', { authed: false });
   assert.equal(controls.view().state, null);
   assert.equal(controls.toggle('ai'), false);
+});
+
+test('台前 / 台後:依雲端狀態送出相反的模式;舊版雲端沒給模式時不能按', () => {
+  const { cloud, controls, state } = setup();
+  state();
+  assert.equal(controls.view().state.stage, null);
+  assert.equal(controls.toggle('stage'), false);
+  state({ stage: 'back' });
+  assert.equal(controls.toggle('stage'), true);
+  assert.deepEqual(cloud.sent.at(-1), { type: 'controls.set', stage: 'front' });
+  state({ stage: 'front' });
+  controls.toggle('stage');
+  assert.deepEqual(cloud.sent.at(-1), { type: 'controls.set', stage: 'back' });
+  state({ stage: 'sideways' });
+  assert.equal(controls.view().state.stage, null);
 });
