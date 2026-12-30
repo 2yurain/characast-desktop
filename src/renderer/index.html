@@ -10,6 +10,7 @@
 <title>CharaCast Desktop</title>
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="spectator.css">
+<link rel="stylesheet" href="shorts.css">
 </head>
 <body>
 
@@ -86,6 +87,25 @@
 
     <div class="tab-scroll">
     <div class="tab-pane howto active" data-tab="replies">
+      <details id="shorts-panel" hidden>
+        <summary>半自動 Shorts <span id="shorts-badge">管理員</span></summary>
+        <div class="shorts-body">
+          <label><input type="checkbox" id="shorts-enabled">剪輯指令存好 OBS 重播後，自動做直式短片</label>
+          <div class="shorts-options">
+            <label><input type="checkbox" id="shorts-voice">小夏語音賽評</label>
+            <label><input type="checkbox" id="shorts-focus">戰況畫面置中放大</label>
+          </div>
+          <p>開台時喊「角色召喚詞，剪起來」，或打 !剪輯。主播需開 AI 聽覺和自然語言工具，觀眾依頻道權限使用。建議重播緩衝開 45–60 秒。</p>
+          <p>僅存本機，含 OBS 錄製音軌。關掉語音仍有字幕。沒有可靠讀值時保留全景，不補戰績。</p>
+          <div id="shorts-status" role="status"></div>
+          <div class="shorts-options">
+            <select id="shorts-module" aria-label="試剪遊戲"></select>
+            <button id="shorts-choose" class="ghost">從影片結尾試剪</button>
+            <button id="shorts-show" class="ghost">看成品</button>
+            <button id="shorts-cancel" class="danger" hidden>取消排隊及輸出</button>
+          </div>
+        </div>
+      </details>
       <details id="watch" hidden>
         <summary>離線觀戰測試 <span id="watch-badge">管理員</span></summary>
         <div class="watch-wrap">
@@ -103,6 +123,7 @@
           <div class="watch-actions">
             <button id="watch-start">開始觀戰</button>
             <button id="watch-review" hidden>點評剛剛那波</button>
+            <button id="watch-clip" hidden>剪這波</button>
             <button id="watch-stop" class="danger" hidden>停止觀戰</button>
             <button id="watch-resume" class="ghost" hidden>恢復正式感知</button>
           </div>
@@ -491,6 +512,7 @@
 <script src="arenaDraft.js"></script>
 <script src="replayBanner.js"></script>
 <script src="spectatorReader.js"></script>
+<script src="shorts.js"></script>
 <script src="spectator.js"></script>
 <script src="app.js"></script>
 </body>

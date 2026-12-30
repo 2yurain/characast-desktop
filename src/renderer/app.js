@@ -1699,6 +1699,7 @@ async function syncPerception(refresh) {
   let cfg;
   try { cfg = await window.characast.getPerceptionConfig(refresh === true); } catch { cfg = null; }
   if (!cfg) return false;                                     // 雲端還沒連上 → 下次再試
+  shortsUI.configure(cfg);
   spectatorUI.configure(cfg);
   if (spectatorUI.paused()) return true;
   const tier = cfg.perfTier || 'medium';
@@ -2674,6 +2675,7 @@ window.characast.onStatus((s) => {
     setTimeout(syncPerception, 1500);
   }
   if (!authed) {
+    shortsUI.disconnect();
     spectatorUI.disconnect();
     combatActive = false;
     micReporter.note(null);

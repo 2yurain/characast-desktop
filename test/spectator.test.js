@@ -58,6 +58,20 @@ test('預設及直看視窗只模擬，封鎖正式傳送，恢復後才放行',
   }
 });
 
+test('手動選片一樣須勾選實存，確認同一場、緩衝就緒且不重送', async () => {
+  for (const save of [false, true]) {
+    const s = setup();
+    await s.start({ save });
+    const id = s.sent.find(m => m.action === 'start').id;
+    assert.equal(await s.c.command({ action: 'save', id: 'other' }), false);
+    assert.equal(await s.c.command({ action: 'save', id }), save);
+    assert.equal(await s.c.command({ action: 'save', id }), false);
+    assert.equal(s.saveCount(), Number(save));
+    if (save) assert.equal(s.events.at(-1).code, 'demo');
+    s.c.stop();
+  }
+});
+
 test('依 OBS 當下緩衝秒數暖機，第一段仍含先前畫面時僅模擬', async () => {
   const s = setup(55);
   await s.start({ save:true });

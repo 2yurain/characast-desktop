@@ -22,6 +22,8 @@ const spectatorUI = (() => {
     el('resume').hidden = active || !paused;
     el('stop').hidden = !active;
     el('review').hidden = !current?.id;
+    el('clip').hidden = !current?.id || !current.warmUntil || !el('save').checked;
+    el('clip').disabled = Date.now() < current?.warmUntil;
     const obs = el('source').value === 'obs';
     el('picker').hidden = obs;
     el('disk').hidden = !obs || !admin;
@@ -73,6 +75,7 @@ const spectatorUI = (() => {
       if (!await send('sample', data) || current !== s) return;
       if (s.warmUntil && el('save').checked) {
         const left = Math.ceil((s.warmUntil - Date.now()) / 1000);
+        el('clip').disabled = left > 0;
         el('source-tip').textContent = left > 0 ? '觀戰緩衝暖機剩 ' + left + ' 秒，期間只模擬剪輯。' : '實存已就緒，取消勾選可立即改回模擬。';
       }
       const v = data.values;
@@ -140,6 +143,9 @@ const spectatorUI = (() => {
     const ok = await task.catch(() => false);
     if (!ok && current) close('offline');
   };
+  el('clip').onclick = async () => {
+    if (!await send('save')) status('請稍候，確認 OBS 實存已啟用。');
+  };
   el('review').onclick = () => send('review');
   el('stop').onclick = () => { void send('stop'); close('manual'); };
   el('resume').onclick = async () => {
@@ -158,7 +164,7 @@ const spectatorUI = (() => {
     if (msg.kind === 'review') entry(msg.ai ? '小夏 · AI' : '小夏 · 規則', msg.text);
     if (msg.kind === 'note') entry('辨識', msg.text);
     if (msg.kind === 'clip') {
-      el('count').textContent = ++current.count;
+      if (msg.label !== '手動選片') el('count').textContent = ++current.count;
       const label = { simulated: '模擬剪輯', saved: '已存重播', warmup: '暖機中未存', stale: '已取消', buffer: '緩衝未啟動' }[msg.status];
       entry(label || '存檔失敗', msg.label + (msg.path ? ' · ' + msg.path : ''), true);
     }

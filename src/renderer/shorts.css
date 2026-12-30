@@ -1,0 +1,11 @@
+#shorts-panel { margin-bottom:12px; border:1px solid var(--rule); border-radius:12px; background:var(--panel-2); font-size:13px }
+#shorts-panel summary { cursor:pointer; padding:12px 14px; font-size:14px; font-weight:650 }
+#shorts-panel [hidden], #shorts-panel[hidden] { display:none !important }
+#shorts-badge { float:right; color:var(--accent-2); font-size:12px }
+.shorts-body { padding:0 14px 14px; display:grid; gap:10px }
+.shorts-body label { display:flex; align-items:center; gap:8px; cursor:pointer; margin:0 }
+.shorts-body input { width:15px; height:15px; margin:0; accent-color:var(--accent) }
+.shorts-body p { font-size:12px; line-height:1.6; color:var(--text-dim); margin:0 }
+.shorts-options { display:flex; flex-wrap:wrap; gap:10px; align-items:center }
+.shorts-options select, .shorts-options button { width:auto; max-width:100%; margin:0; font-size:12px }
+#shorts-status { background:var(--bg); color:var(--accent-2); border-radius:8px; padding:10px; overflow-wrap:anywhere }

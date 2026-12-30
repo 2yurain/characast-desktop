@@ -4,7 +4,7 @@
 // 啟動視窗,管理 OBS + Cloud 兩條 WebSocket,IPC 跟 renderer 溝通。
 // =====================================================
 
-const { app, BrowserWindow, globalShortcut, ipcMain, session, desktopCapturer, net, shell } = require('electron');
+const { app, BrowserWindow, dialog, globalShortcut, ipcMain, session, desktopCapturer, net, shell } = require('electron');
 const path = require('path');
 const settings = require('./lib/settings');
 const { clampZoom, nextZoom } = require('./lib/zoom');
@@ -27,8 +27,12 @@ const nowPlayingStatus = () => ({ enabled: settings.get('nowPlaying') === true, 
 let relay = null;
 let mainWindow = null;
 cloud.spectatorPaused = settings.get('spectatorPaused') === true;
+const shorts = require('./lib/shortStudio').shortStudio({
+  app, ipcMain, shell, dialog, window: () => mainWindow, cloud, obs, settings,
+});
 const spectator = createSpectatorController({
   cloud, obs, notify: event => {
+    shorts.fromSpectator(event);
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('spectator:event', event);
   },
   pause: value => {
@@ -748,7 +752,7 @@ app.whenReady().then(() => {
     if (hotkey) vts.triggerExpression(hotkey);
   };
   relay = new Relay({
-    obs, cloud, onLog: pushLog, onReview: review.capture,
+    obs, cloud, onLog: pushLog, onReview: review.capture, saveClip: shorts.save,
     onTts: (msg) => {
       // 把 TTS 訊息(tts.say / tts.audio)轉給 renderer;renderer 依 msg.type 分流
       if (mainWindow && !mainWindow.isDestroyed()) {

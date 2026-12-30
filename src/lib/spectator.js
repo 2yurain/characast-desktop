@@ -39,11 +39,11 @@ function createSpectatorController({ cloud, obs, notify, now = Date.now, pause }
   }
 
   async function clip(s, msg) {
-    if (!Number.isSafeInteger(msg.sequence) || msg.sequence <= s.sequence || msg.sequence > 12) return;
+    if (!msg.manual && (!Number.isSafeInteger(msg.sequence) || msg.sequence <= s.sequence || msg.sequence > 12)) return;
     if (typeof msg.label !== 'string' || !/^[\p{Script=Han}\d-]{1,30}$/u.test(msg.label)) return;
-    s.sequence = msg.sequence;
+    if (!msg.manual) s.sequence = msg.sequence;
     const report = (status, path) => {
-      if (current === s) notify({ kind: 'clip', label: msg.label, status, path });
+      if (current === s) notify({ kind: 'clip', label: msg.label, status, path, code: s.code });
     };
     if (!s.save) return report('simulated');
     // 至少累積一段本場畫面，避免把測試前的 OBS 畫面當成觀戰精華。
@@ -66,7 +66,7 @@ function createSpectatorController({ cloud, obs, notify, now = Date.now, pause }
       notify({ kind: 'ready', ai: msg.ai, scene: s.scene, save: s.save, id: s.id, seconds: s.seconds });
     } else if (valid(s)) {
       if (msg.kind === 'ack') s.ack = now();
-      if (msg.kind === 'clip') void clip(s, msg);
+      if (msg.kind === 'clip') void clip(s, { label: msg.label, sequence: msg.sequence });
       if (msg.kind === 'review' || msg.kind === 'note') notify({ kind: msg.kind, text: msg.text, ai: !!msg.ai });
     }
   }
@@ -78,6 +78,12 @@ function createSpectatorController({ cloud, obs, notify, now = Date.now, pause }
     const s = current;
     if (data.action === 'cancelSave' && s) { s.save = false; return true; }
     if (!s || !valid(s) || data.id !== s.id) return false;
+    if (data.action === 'save' && s.program && s.save) {
+      if (s.manualAt && now() - s.manualAt < 6000) return false;
+      s.manualAt = now();
+      await clip(s, { label: '手動選片', manual: true });
+      return true;
+    }
     if (data.action === 'review') return cloud.send({ type: 'spectator', id: s.id, action: 'review' });
     if (data.action === 'shot' && s.program) {
       try {

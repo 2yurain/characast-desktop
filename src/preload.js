@@ -6,6 +6,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('characast', {
   getVersion: () => ipcRenderer.invoke('app:version'),
+  shortAction: (action, value) => ipcRenderer.invoke('shorts:action', action, value),
+  onShorts: cb => ipcRenderer.on('shorts:state', (_e, value) => cb(value)),
   spectator: data => ipcRenderer.invoke('spectator:command', data),
   onSpectator: cb => ipcRenderer.on('spectator:event', (_e, value) => cb(value)),
   changeZoom: (dir) => ipcRenderer.send('zoom:change', dir),

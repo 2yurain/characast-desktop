@@ -9,9 +9,10 @@
 const { Takeover } = require('./takeover');
 
 class Relay {
-  constructor({ obs, cloud, onLog, onTts, onVtsExpression, onReview }) {
+  constructor({ obs, cloud, onLog, onTts, onVtsExpression, onReview, saveClip }) {
     this.obs = obs;
     this.onReview = onReview;
+    this.saveClip = saveClip || (msg => obs.saveReplay(msg.category, msg.requester));
     this.cloud = cloud;
     this.onLog = onLog || (() => {});
     this.onTts = onTts || (() => {});
@@ -83,9 +84,10 @@ class Relay {
       } else if (msg.type === 'clip.replay') {
         // 雲端叫本機 OBS 存重播緩存(高畫質本地剪輯);category 會寫進檔名
         this.onLog({ level: 'info', msg: `relay ← cloud: clip.replay 【${msg.category || '精華'}】${msg.requester || ''}` });
-        const r = await this.obs.saveReplay(msg.category, msg.requester).catch(() => ({ ok: false, reason: 'save_failed' }));
+        const socket = this.cloud.ws;
+        const r = await this.saveClip(msg).catch(() => ({ ok: false, reason: 'save_failed' }));
         // 回雲端只傳結果代碼，檔案位置留在這台電腦。
-        if (msg.requestId && this.cloud.isConnected()) {
+        if (msg.requestId && socket === this.cloud.ws && this.cloud.isConnected()) {
           this.cloud.send({ type: 'clip.result', requestId: msg.requestId, ok: r.ok === true, reason: r.reason });
         }
         this.onLog({ level: r.ok ? 'info' : 'err', msg: `重播剪輯 ${r.ok ? '成功 → ' + (r.path || '') : '失敗:' + (r.reason || '')}` });
