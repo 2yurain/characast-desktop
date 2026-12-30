@@ -44,7 +44,7 @@ function drawReplies() {
     name.textContent = r.name;
     const text = document.createElement('p');
     text.textContent = r.text;
-    body.append(name, r.replyTo ? '回覆 ' + r.replyTo : r.kind === 'combat' ? '戰況' : r.kind === 'moment' ? '精彩時刻' : r.kind === 'clip' ? '剪輯' : '', text);
+    body.append(name, r.replyTo ? '回覆 ' + r.replyTo : r.kind === 'hint' ? '台後提醒' : r.kind === 'combat' ? '戰況' : r.kind === 'moment' ? '精彩時刻' : r.kind === 'clip' ? '剪輯' : '', text);
     line.append(time, body);
     box.append(line);
   }
