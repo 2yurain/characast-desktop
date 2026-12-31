@@ -171,8 +171,8 @@
     </div>
     <!-- Tab: 唱歌(每天會用的:點唱 + 歌唱陪練 + 麥克風 + 共鳴)-->
     <div class="tab-pane cards" data-tab="sing">
-      <!-- 🎵 點唱歌單:觀眾點的歌(desktopToken 控制,同後台 /me/songqueue)-->
-      <div class="howto">
+      <!-- 🎵 點唱歌單:觀眾 !點唱 請主播唱的歌(Pro,overlayPlus;不是 Nightbot 點歌)-->
+      <div class="howto" data-plan="overlayPlus">
         <div class="howto-title"><img class="ui-icon" src="../../assets/habit-icons/fun-album.webp" alt="">點唱歌單</div>
         <div class="hint" id="sq-status" style="margin:0 0 10px">載入中…</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -183,7 +183,7 @@
           <button type="button" id="sq-refresh" class="ghost" aria-label="重新整理歌單" title="重新整理歌單">↻</button>
         </div>
         <div id="sq-list" style="margin-top:10px;font-size:13px;line-height:1.9;color:var(--text,#eee)"></div>
-        <div data-plan="overlayPlus" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#2c2230)">
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#2c2230)">
           <div class="howto-title">歌名同步</div>
           <label class="check-row"><input id="np-enabled" type="checkbox"> <span>偵測 PotPlayer / VLC 的歌名（Windows）</span></label>
           <div class="hint">只傳播放器標題。暫停時保留歌名，停止播放後清除。</div>
@@ -191,7 +191,7 @@
           <div class="hint">後台「畫面 → 正在唱」可改歌名或複製網址（Pro）。</div>
         </div>
         <!-- 🎵 歌聲共鳴:同一張卡的下半段(抓共用麥 → 推 OBS 共鳴 overlay)-->
-        <div data-plan="overlayPlus" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#2c2230)">
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#2c2230)">
           <div class="howto-title" style="margin-bottom:8px"><img class="ui-icon" src="../../assets/habit-icons/sing-vibrato.webp" alt="">歌聲共鳴</div>
           <label class="check-row"><input id="reso-enabled" type="checkbox"> <span>啟用歌聲共鳴</span></label>
           <div style="margin-top:10px;height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden">

@@ -84,10 +84,10 @@ test('雲端告知方案還不能用的功能，格式不對的項目丟掉，�
   assert.equal(controls.view().locked, null);
   let seen;
   controls.on('change', v => { seen = v; });
-  cloud.emit('message', { type: 'plan.state', locked: { overlayPlus: 'pro', songRequest: 'home', bad: 'studio', 'x y': 'pro' } });
-  assert.deepEqual(seen.locked, { overlayPlus: 'pro', songRequest: 'home' });
+  cloud.emit('message', { type: 'plan.state', locked: { overlayPlus: 'pro', nightbotSong: 'home', bad: 'studio', 'x y': 'pro' } });
+  assert.deepEqual(seen.locked, { overlayPlus: 'pro', nightbotSong: 'home' });
   cloud.emit('message', { type: 'plan.state', locked: [] });
-  assert.deepEqual(controls.view().locked, { overlayPlus: 'pro', songRequest: 'home' });
+  assert.deepEqual(controls.view().locked, { overlayPlus: 'pro', nightbotSong: 'home' });
   cloud.emit('message', { type: 'plan.state', locked: {} });
   assert.deepEqual(controls.view().locked, {});
 });
