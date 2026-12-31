@@ -31,7 +31,7 @@ const shorts = require('./lib/shortStudio').shortStudio({
   app, ipcMain, shell, dialog, window: () => mainWindow, cloud, obs, settings,
 });
 const spectator = createSpectatorController({
-  cloud, obs, notify: event => {
+  cloud, obs, canRoll: shorts.dynamic, notify: event => {
     shorts.fromSpectator(event);
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('spectator:event', event);
   },

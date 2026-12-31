@@ -8,4 +8,6 @@
 .shorts-body p { font-size:12px; line-height:1.6; color:var(--text-dim); margin:0 }
 .shorts-options { display:flex; flex-wrap:wrap; gap:10px; align-items:center }
 .shorts-options select, .shorts-options button { width:auto; max-width:100%; margin:0; font-size:12px }
+#shorts-caster { display:grid; gap:10px; padding:12px; border:1px solid var(--rule); border-radius:10px }
+#shorts-rect input { width:62px; height:30px; padding:4px; font-size:13px }
 #shorts-status { background:var(--bg); color:var(--accent-2); border-radius:8px; padding:10px; overflow-wrap:anywhere }

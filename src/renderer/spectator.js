@@ -27,6 +27,10 @@ const spectatorUI = (() => {
     const obs = el('source').value === 'obs';
     el('picker').hidden = obs;
     el('disk').hidden = !obs || !admin;
+    const roll = obs && admin && el('save').checked && shortsUI.canRoll();
+    el('rolling-row').hidden = !roll;
+    if (!roll) el('rolling').checked = false;
+    el('rolling').disabled = active;
     el('save').disabled = active && !el('save').checked;
     el('source-tip').textContent = !admin ? '' : !mods.length ? '請在後台勾選支援辨識的遊戲，並開啟「看得到畫面」。'
       : !obs ? '視窗模式只模擬剪輯。將播放器全螢幕顯示，請勿最小化。'
@@ -122,6 +126,7 @@ const spectatorUI = (() => {
     if (el('source').value === 'window') void windows();
   };
   el('refresh').onclick = windows;
+  window.addEventListener('shorts-ready', paint);
   el('save').onchange = () => { if (current && !el('save').checked) void send('cancelSave'); paint(); };
   el('start').onclick = async () => {
     const source = el('source').value === 'obs' ? 'obs' : el('window').value;
@@ -136,7 +141,7 @@ const spectatorUI = (() => {
     el('data').hidden = false;
     paint();
     status('確認管理員與離線狀態中…');
-    const task = send('start', { source, code: mod.code, save: el('save').checked, ai: el('ai').checked });
+    const task = send('start', { source, code: mod.code, save: el('save').checked, rolling:el('rolling').checked, ai: el('ai').checked });
     stopVision();
     stopStt();
     resetLineup();

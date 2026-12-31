@@ -76,9 +76,10 @@ function buildMix({ plan, meta, file, work, output, focus, tracks }) {
   for (const [i, span] of plan.spans.entries()) {
     args.push(...fileOnly, '-threads', '2', '-ss', String(span.start), '-t', String(span.stop - span.start), '-i', file);
     const crop = span.rate < 1 ? 'crop=trunc(iw*.88/2)*2:trunc(ih*.88/2)*2,' : '';
-    const display = focus ? 'scale=1080:1260:force_original_aspect_ratio=increase,crop=1080:1260'
+    const display = focus && (!plan.dynamic || span.rate < 1) ? 'scale=1080:1260:force_original_aspect_ratio=increase,crop=1080:1260'
       : 'scale=1080:1260:force_original_aspect_ratio=decrease';
-    filters.push('[' + i + ':v]setpts=(PTS-STARTPTS)/' + span.rate + ',fps=30,' + crop + 'split=2[base' + i + '][game' + i + ']');
+    const region = plan.crop ? plan.crop + ',' : '';
+    filters.push('[' + i + ':v]setpts=(PTS-STARTPTS)/' + span.rate + ',fps=30,' + region + crop + 'split=2[base' + i + '][game' + i + ']');
     filters.push('[base' + i + ']scale=180:320:force_original_aspect_ratio=increase,crop=180:320,boxblur=13:2,scale=1080:1920,eq=brightness=-0.18[bg' + i + ']');
     filters.push('[game' + i + ']' + display + '[fg' + i + ']');
     filters.push('[bg' + i + '][fg' + i + ']overlay=(W-w)/2:(H-h)/2:shortest=1,setsar=1,format=yuv420p[v' + i + ']');
@@ -97,7 +98,7 @@ function buildMix({ plan, meta, file, work, output, focus, tracks }) {
   const mix = [];
   // 只有賽評音軌開著時，數字跳動才帶一個短促的撞擊聲。慢放也跟畫面同步。
   if (tracks.length) {
-    const hits = plan.cues.filter((cue, i) => {
+    const hits = plan.dynamic ? plan.beats.slice(1) : plan.cues.filter((cue, i) => {
       const prev = plan.cues[i - 1];
       return cue.index >= 0 && prev?.nums.length && cue.replay === prev.replay &&
         cue.nums[cue.index] > prev.nums[cue.index];
@@ -128,10 +129,11 @@ function buildMix({ plan, meta, file, work, output, focus, tracks }) {
     '-movflags', '+faststart', '-t', String(plan.length), output];
 }
 
-async function renderShort({ file, dir, context, signal, progress = () => {}, focus = true, variant = 0, voice = true }) {
+async function renderShort({ file, dir, context, signal, progress = () => {}, focus = true, variant = 0, voice = true, cast }) {
   if (!localFile(file) || !(await fs.lstat(file)).isFile()) throw Error('請使用本機重播影片');
   const [ffmpeg, ffprobe] = await mediaTools();
   const meta = await probe(ffprobe, file, signal);
+  if (cast) meta.audio = false;
   await fs.mkdir(dir, { recursive: true });
   const disk = await fs.statfs(dir);
   if (disk.bavail * disk.bsize < 512 * 1024 * 1024) throw Error('空間不足，保留原檔');
@@ -142,7 +144,7 @@ async function renderShort({ file, dir, context, signal, progress = () => {}, fo
   try {
     let rows = [];
     const { mod } = context;
-    if (mod?.vision || mod?.profile === 'arena') {
+    if (!cast && (mod?.vision || mod?.profile === 'arena')) {
       const fps = 3, start = Math.max(0, meta.duration - 68);
       progress('辨識重播中的數字');
       await run(ffmpeg, ['-nostdin', ...fileOnly, '-ss', String(start), '-threads', '2', '-i', file, '-an',
@@ -152,26 +154,34 @@ async function renderShort({ file, dir, context, signal, progress = () => {}, fo
       win = await studio(signal);
       rows = await win.read({ urls, mod, start, fps });
     }
-    const plan = planShort({ ...context, duration: meta.duration, variant, rows });
+    const plan = cast?.plan || planShort({ ...context, duration: meta.duration, variant, rows });
     progress('編排直式畫面與字幕');
     if (!win) win = await studio(signal);
     for (const [i, cue] of plan.cues.entries()) {
-      const data = await win.paint({ host: plan.host, title: plan.title, game: plan.game, note: plan.note, labels: plan.labels, cue });
+      const data = await win.paint({ host: plan.host, title: plan.title, game: plan.game, note: plan.note, labels: plan.labels, cue, dynamic: !!cast });
       await fs.writeFile(path.join(work, i + '.png'), Buffer.from(data, 'base64'));
     }
     win.close();
     const tracks = [];
     for (const b of plan.beats) {
-      if (!voice || !Object.hasOwn(scripts, b.id)) continue;
-      const part = path.join(work, 'voice' + tracks.length + '.mp3');
-      const src = path.join(__dirname, '../../assets/caster', b.id + '.mp3');
-      await fs.writeFile(part, await fs.readFile(src));
+      const audio = cast?.audio?.[b.voiceIndex];
+      if (!voice || (cast ? !audio : !Object.hasOwn(scripts, b.id))) continue;
+      let part = path.join(work, 'voice' + tracks.length + '.mp3');
+      if (cast) {
+        await fs.writeFile(part, Buffer.from(audio, 'base64'));
+        const trimmed = part + '.wav';
+        const trim = 'silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.06';
+        await run(ffmpeg, ['-nostdin', '-protocol_whitelist','file','-f','mp3','-i', part, '-af',
+          trim + ',areverse,' + trim + ',areverse,loudnorm=I=-16:TP=-1.5:LRA=7','-ar','48000',trimmed], signal);
+        part = trimmed;
+      }
+      else await fs.writeFile(part, await fs.readFile(path.join(__dirname, '../../assets/caster', b.id + '.mp3')));
       const sec = Number(await run(ffprobe, ['-show_entries', 'format=duration', '-of', 'csv=p=0', part], signal));
       const speed = Math.max(1, sec / (b.limit - b.at - .04));
-      if (speed <= 1.22) tracks.push({ at: b.at, sec: sec / speed, file: part, speed });
+      if (sec > 0 && speed <= (cast ? 1.55 : 1.22)) tracks.push({ at: b.at, sec: sec / speed, file: part, speed });
     }
     progress('輸出 1080 × 1920');
-    await run(ffmpeg, buildMix({ plan, meta, file, work, output, focus: focus && plan.cues.some(c => c.nums.length), tracks }), signal);
+    await run(ffmpeg, buildMix({ plan, meta, file, work, output, focus: focus && (!!cast || plan.cues.some(c => c.nums.length)), tracks }), signal);
     const info = await probe(ffprobe, output, signal);
     if (info.width !== 1080 || info.height !== 1920 || Math.abs(info.duration - plan.length) > .35
       || ((meta.audio || tracks.length) && !info.audio)) throw Error('成品檢查未通過');
@@ -186,4 +196,4 @@ async function renderShort({ file, dir, context, signal, progress = () => {}, fo
   }
 }
 
-module.exports = { renderShort, mediaTools, localFile, buildMix };
+module.exports = { renderShort, mediaTools, localFile, buildMix, studio, probe, run, fileOnly };

@@ -88,15 +88,29 @@
     <div class="tab-scroll">
     <div class="tab-pane howto active" data-tab="replies">
       <details id="shorts-panel" hidden>
-        <summary>半自動 Shorts <span id="shorts-badge">管理員</span></summary>
+        <summary>Shorts 剪輯 <span id="shorts-badge">管理員</span></summary>
         <div class="shorts-body">
           <label><input type="checkbox" id="shorts-enabled">剪輯指令存好 OBS 重播後，自動做直式短片</label>
           <div class="shorts-options">
             <label><input type="checkbox" id="shorts-voice">小夏語音賽評</label>
-            <label><input type="checkbox" id="shorts-focus">戰況畫面置中放大</label>
+            <label><input type="checkbox" id="shorts-focus">戰況置中放大（賽評選片僅慢動作）</label>
           </div>
           <p>開台時喊「角色召喚詞，剪起來」，或打 !剪輯。主播需開 AI 聽覺和自然語言工具，觀眾依頻道權限使用。建議重播緩衝開 45–60 秒。</p>
-          <p>僅存本機，含 OBS 錄製音軌。關掉語音仍有字幕。沒有可靠讀值時保留全景，不補戰績。</p>
+          <p>一般試剪保留 OBS 音軌。賽評選片只用遊戲畫面和小夏的字幕、語音。成品都留在本機。</p>
+          <div id="shorts-caster" hidden>
+            <strong>小夏賽評選片</strong>
+            <p>開啟後，指令、直播精華和觀戰實存都依自動剪輯開關處理。每次自動觸發最多用 3 則 AI 額度。批次最多用 16 則，選出 0–3 支。預設只傳戰況數值，無讀值時略過。小夏配音另計 Azure 字數。</p>
+            <div class="shorts-options" id="shorts-rect">
+              <label>左 %<input id="shorts-x" type="number" value="0"></label>
+              <label>上 %<input id="shorts-y" type="number" value="0"></label>
+              <label>寬 %<input id="shorts-w" type="number" value="100"></label>
+              <label>高 %<input id="shorts-h" type="number" value="100"></label>
+            </div>
+            <label><input id="shorts-pictures" type="checkbox">也送選定區域的縮圖給 Anthropic，辨識動作</label>
+            <p>每波 6 張，可能包含遊戲暱稱。請確認所有重播的範圍，避開聊天、個資與鏡頭。全程不傳音訊。</p>
+            <label><input type="checkbox" id="shorts-arm">確認範圍，僅本次連線啟用賽評選片</label>
+            <button id="shorts-batch" class="ghost" disabled>選擇一批重播 · 最多 24 檔，共 30 分鐘</button>
+          </div>
           <div id="shorts-status" role="status"></div>
           <div class="shorts-options">
             <select id="shorts-module" aria-label="試剪遊戲"></select>
@@ -115,9 +129,10 @@
               <label>畫面來源<select id="watch-source"><option value="obs">OBS 目前輸出</option><option value="window">選擇直播視窗…</option></select></label>
             </div>
             <div id="watch-picker" hidden><select id="watch-window" aria-label="直播視窗"></select><button class="ghost" id="watch-refresh">重整</button></div>
-            <p id="watch-help">取得同意後再開始。畫面只在本機辨識，僅數字與公告代碼傳到 CharaCast，暫停本機正式感知。</p>
+            <p id="watch-help">取得同意後再開始。觀戰期間暫停正式感知。即時辨識只傳數字與公告代碼。若另開賽評選片，實存的重播會依上方設定送審。</p>
             <label class="watch-check"><input type="checkbox" id="watch-ai">讓 AI 選句（匿名戰況傳給 Anthropic，使用對話額度）</label>
           </div>
+          <label class="watch-check" id="watch-rolling-row" hidden><input type="checkbox" id="watch-rolling">連續存檔，交給小夏賽評選片（最多 12 檔）</label>
           <label class="watch-check" id="watch-disk"><input type="checkbox" id="watch-save">真的儲存 OBS 重播，包含目前輸出及音訊</label>
           <p id="watch-source-tip"></p>
           <div class="watch-actions">

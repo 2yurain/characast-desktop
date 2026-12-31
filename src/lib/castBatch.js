@@ -1,0 +1,119 @@
+'use strict';
+
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { randomUUID } = require('node:crypto');
+const { studio, run, probe, mediaTools, fileOnly, localFile, renderShort } = require('./shortMedia');
+const { gameRect, windows, shortlist, rankCasts, castPlan } = require('./castTimeline');
+
+// 只在本機取樣。暫存資料夾不含帳號，結束或取消即移除。
+async function scanFiles({ files, box, mod, work, progress, signal }) {
+  const [ffmpeg,ffprobe] = await mediaTools();
+  const proposals = [];
+  const reader = await studio(signal);
+  let total = 0;
+  try {
+    if (!files.length || files.length > 24) throw Error('每批請選 1–24 檔');
+    for (const [index,file] of files.entries()) {
+      signal.throwIfAborted();
+      if (!localFile(file) || !(await fs.lstat(file)).isFile()) throw Error('請選本機影片');
+      const meta = await probe(ffprobe,file,signal);
+      total += meta.duration;
+      if (total > 1800) throw Error('每批上限 30 分鐘，請分批試剪');
+      const crop = gameRect(box,meta);
+      progress('分析第 ' + (index+1) + ' / ' + files.length + ' 檔重播');
+      const folder = path.join(work,String(index));
+      await fs.mkdir(folder);
+      await run(ffmpeg,['-nostdin',...fileOnly,'-threads','2','-i',file,'-an','-vf',crop +
+        ',fps=1,scale=1536:864:force_original_aspect_ratio=decrease','-frames:v',String(Math.ceil(meta.duration)),
+        '-q:v','3','-threads','2',path.join(folder,'%05d.jpg')],signal);
+      const images = (await fs.readdir(folder)).sort().map(name => path.join(folder,name));
+      const urls = images.map(f => pathToFileURL(f).href);
+      const rows = await reader.read({ urls, mod, start:0, fps:1, scan:true });
+      rows.forEach((r,i) => { r.image=images[i]; });
+      proposals.push(...windows({ file, rows, duration:meta.duration, crop, mod }));
+    }
+  } finally { reader.close(); }
+  return proposals;
+}
+
+async function castBatch({ files, context, dir, progress = () => {}, signal, voice, focus, box, pictures, request,
+  history = [], automatic = false, inspect = () => {} }) {
+  const work = await fs.mkdtemp(path.join(os.tmpdir(),'characast-cast-'));
+  const batch = randomUUID();
+  try {
+    const all = await scanFiles({ files, box, mod:context.mod, work, progress, signal });
+    const choices = shortlist(all.filter(c => pictures || c.facts.length),automatic ? 2 : 12,history);
+    if (!pictures && !choices.length) {
+      return { output:[],message:'沒有穩定的數值變化，未送審。請確認遊戲模組和範圍，或另外同意傳送縮圖。' };
+    }
+    const completed = [];
+    async function assess(c, ticket) {
+      signal.throwIfAborted();
+      const images = [];
+      if (pictures) {
+        const { nativeImage } = require('electron');
+        for (const file of c.images) {
+          const img = nativeImage.createFromPath(file);
+          if (img.isEmpty()) throw Error('影格無法解碼');
+          const size = img.getSize();
+          const thumb = img.resize({ width:Math.min(640,size.width,Math.round(640*size.width/size.height)),quality:'good' });
+          let jpeg = thumb.toJPEG(79);
+          if (jpeg.length > 115000) jpeg = thumb.toJPEG(53);
+          images.push(jpeg.toString('base64'));
+        }
+      }
+      const action = ticket ? 'check' : 'review';
+      const response = await request({ action, ticket,batch,pictures,images,facts:c.facts.slice(0,10),code:context.mod?.code || '' });
+      c.review = response.review;
+      inspect({ action,file:c.file,t:c.t,energy:c.energy,facts:c.facts,review:c.review });
+    }
+    for (const [i,c] of choices.entries()) {
+      progress('小夏賽評 ' + (i+1) + ' / ' + choices.length);
+      await assess(c);
+      if (c.review) completed.push(c);
+    }
+    // 只有第一輪入圍的賽評才回看原始影格，核對後再排一次，沒有明確結果就棄片。
+    const picked = await verifyFinalists(completed,automatic,history,async (c,i,total) => {
+      progress('回看原圖核對賽評 ' + (i+1) + ' / ' + total);
+      await assess(c,c.review.ticket);
+    });
+    const output = [];
+    for (const c of picked) {
+      signal.throwIfAborted();
+      const plan = castPlan(c,context.mod,context.host);
+      progress('入選 ' + picked.length + ' 支 · ' + plan.title);
+      let audio = [];
+      if (voice) {
+        const response = await request({ action:'voice',batch,ticket:c.review.ticket });
+        audio = response.audio || [];
+      }
+      const result = await renderShort({ file:c.file,dir,context,signal,progress,focus,voice,cast:{ plan,audio } });
+      output.push(result);
+      if (automatic) {
+        history.push({ file:c.file, series:c.series, facts:c.facts, review:c.review, t:c.t });
+        if (history.length > 16) history.shift();
+      }
+    }
+    const silent = voice && output.some(x => x.tracks < x.plan.beats.length);
+    const message = '分析 ' + files.length + ' 檔，評估 ' + choices.length + ' 波，入選 ' + output.length + ' 支'
+      + (silent ? '，部分語音無法合成，已保留字幕' : output.length ? '，僅存本機' : '，保留原檔');
+    return { file:output[0]?.file, message, output };
+  } finally { await fs.rm(work,{ recursive:true, force:true }).catch(() => {}); }
+}
+
+async function verifyFinalists(completed, automatic, history, verify) {
+  const limit = automatic ? 1 : 3;
+  const pool = rankCasts(completed,automatic ? 1 : limit+1,history);
+  const done = [];
+  for (const [i,c] of pool.entries()) {
+    if (c.review.needsCheck) await verify(c,i,pool.length);
+    done.push(c);
+    if (rankCasts(done,limit,history).length === limit) break;
+  }
+  return rankCasts(done,limit,history);
+}
+
+module.exports = { scanFiles, castBatch, verifyFinalists };

@@ -12,14 +12,14 @@ function createShortQueue({ render, notify, allowed, directory, options }) {
   async function drain() {
     if (current || !pending.length) return;
     const task = current = pending.shift();
-    const watchdog = setTimeout(() => task.cancel.abort(), 300000);
+    const watchdog = setTimeout(() => task.cancel.abort(), task.options?.castOptions ? 1200000 : 300000);
     const progress = text => { if (task === current && !task.cancel.signal.aborted) report(text); };
     try {
       if (!allowed(task.socket)) return;
       progress('準備本機影片');
-      const result = await render({ file: task.file, context: task.context, dir: directory, variant: count++,
+      const result = await render({ socket: task.socket, file: task.file, context: task.context, dir: directory, variant: count++,
         progress, signal: task.cancel.signal, ...task.options });
-      if (allowed(task.socket)) report('Shorts 已完成，尚未發布', result.file);
+      if (allowed(task.socket)) report(result.message || 'Shorts 已完成，尚未發布', result.file);
     } catch (e) {
       if (allowed(task.socket)) report(task.cancel.signal.aborted ? '已停止輸出，原檔仍保留' :
         '未輸出 Shorts，原檔仍保留。' + (e.message || '').slice(0, 90));
@@ -34,7 +34,7 @@ function createShortQueue({ render, notify, allowed, directory, options }) {
     if (!allowed(socket) || !file || !context || context.version !== 1) return false;
     if (file === current?.file || pending.some(t => t.file === file)) return false;
     if (pending.length >= 3) { report('剪輯排隊已滿，請稍後用原重播試剪'); return false; }
-    pending.push({ socket, file, context, cancel: new AbortController(), options: options() });
+    pending.push({ socket, file, context, cancel: new AbortController(), options: options(context) });
     notify(status());
     void drain();
     return true;
@@ -49,12 +49,13 @@ function createShortQueue({ render, notify, allowed, directory, options }) {
 }
 
 // 拿到指令後延遲四秒，讓反應也進入緩衝。只有本機允許的管理員手動請求會走這條路。
-function manualReplay({ cloud, obs, enabled, enqueue, wait = n => new Promise(r => setTimeout(r, n)), now = Date.now }) {
+function manualReplay({ cloud, obs, enabled, dynamic = () => false, enqueue, wait = n => new Promise(r => setTimeout(r, n)), now = Date.now }) {
   let saving = false, last = -Infinity;
   return async msg => {
     const socket = cloud.ws;
     const valid = () => cloud.ws === socket && cloud.isConnected() && !cloud.spectatorPaused;
-    const local = msg.shorts?.version === 1 && enabled(socket);
+    const auto = msg.shorts?.version === 2 && msg.shorts.source === 'auto';
+    const local = (msg.shorts?.version === 1 || (auto && dynamic())) && enabled(socket);
     const save = () => obs.saveReplay(msg.category, msg.requester);
     if (!local) return save();
     if (saving || now() - last < 6000) return { ok: false, reason: 'replay_busy' };
@@ -67,7 +68,7 @@ function manualReplay({ cloud, obs, enabled, enqueue, wait = n => new Promise(r 
       if (!r.ok || !valid()) return r;
       last = now();
       const lines = (msg.shorts.lines || []).map(l => ({ ...l, age: l.age + (last - at) / 1000 }));
-      if (r.path && enabled(socket)) enqueue(r.path, { ...msg.shorts, lines }, socket);
+      if (r.path && enabled(socket) && (!auto || dynamic())) enqueue(r.path, { ...msg.shorts, version:1, lines }, socket);
       return r;
     } finally { saving = false; }
   };

@@ -5,7 +5,7 @@ const { CloudClient } = require('../src/lib/cloudClient');
 const { ObsClient } = require('../src/lib/obsClient');
 const { createSpectatorController } = require('../src/lib/spectator');
 
-function setup(seconds = 20) {
+function setup(seconds = 20, canRoll = () => false) {
   const cloud = new CloudClient(), obs = new ObsClient(), ws = new EventEmitter();
   const sent = [], events = [], calls = [];
   let t = 100000, live = false, scene = 'game', buffer = true;
@@ -21,7 +21,7 @@ function setup(seconds = 20) {
     if (cmd === 'GetCurrentProgramScene') return { currentProgramSceneName: scene };
     if (cmd === 'SaveReplayBuffer') ws.emit('ReplayBufferSaved', { savedReplayPath: 'private/replay.mp4' });
   };
-  const c = createSpectatorController({ cloud, obs, notify: event => events.push(event), now: () => t,
+  const c = createSpectatorController({ cloud, obs, canRoll, notify: event => events.push(event), now: () => t,
     pause: p => { cloud.spectatorPaused = p; } });
   let id;
   const receive = (kind, extra) => cloud.emit('message', { type:'spectator.event', id, code:'demo', kind, ...extra });
@@ -39,6 +39,18 @@ function setup(seconds = 20) {
   return { start, candidate, c, cloud, calls, events, sent, offline: () => { live = true; },
     cut: () => { scene = 'other'; }, noBuffer: () => { buffer = false; }, saveCount: () => calls.filter(x => x === 'SaveReplayBuffer').length };
 }
+
+test('連續選片需三重同意，累積完整緩衝後才存，忽略同時到達的雲端提名',async()=>{
+  for (const [consent,save,rolling] of [[true,true,true],[false,true,true],[true,false,true],[true,true,false]]) {
+    const s=setup(20,()=>consent);
+    await s.start({save,rolling});
+    const yes=consent && save && rolling;
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(s.saveCount(),Number(yes));
+    if(yes) { await s.candidate(); assert.equal(s.saveCount(),1); }
+    s.c.stop('manual');
+  }
+});
 
 test('預設及直看視窗只模擬，封鎖正式傳送，恢復後才放行', async () => {
   for (const options of [{}, { source:'window:1:0', save:true }]) {

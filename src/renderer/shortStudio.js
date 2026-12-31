@@ -1,21 +1,47 @@
 'use strict';
 
 // 讀取器與觀戰共用，輸入只限這一份重播在工作目錄內取出的影格。
-async function readShortFrames({ urls, mod, start, fps }) {
-  const read = await createSpectatorReader(mod);
+async function readShortFrames({ urls, mod, start, fps, scan }) {
+  const read = mod?.vision || mod?.profile === 'arena' ? await createSpectatorReader(mod) : () => ({ values: {} });
+  const thumb = document.createElement('canvas');
+  thumb.width = 24;
+  thumb.height = 14;
+  const ctx = thumb.getContext('2d', { willReadFrequently: true });
+  let prev;
   const rows = [];
   for (const [i, src] of urls.entries()) {
     const image = new Image();
     image.src = src;
     await image.decode();
-    const { values } = read(image);
-    rows.push({ t: start + (i + .5) / fps, values });
+    const { values, event } = read(image);
+    const row = { t: start + (i + .5) / fps, values };
+    if (scan) {
+      // 大幅位移與中心色彩突變只用於提名，不能據此宣告戰果。
+      ctx.drawImage(image, 0, 0, 24, 14);
+      const px = ctx.getImageData(0, 0, 24, 14).data;
+      let moved = 0, flash = 0, dark = 0, edge = 0;
+      const print = [];
+      for (let j = 0; j < px.length; j += 4) {
+        const l = (px[j] + px[j+1]*2 + px[j+2]) >> 2;
+        if (l < 13) dark++;
+        const x = j/4%24, y = Math.floor(j/96);
+        if ((x<3 || x>=21 || y<2 || y>=12) && l<23) edge++;
+        if (x<5 || x>=19 || y<2 || y>=12) continue;
+        const change = prev ? Math.abs(prev[print.length] - l) : 0;
+        if (change > 24) moved++;
+        if (change > 35 && (px[j] > 152 || l > 155)) flash++;
+        print.push(l);
+      }
+      Object.assign(row, { print, blank:dark>125 || edge>60, motion:moved/140, flash:flash/140, event:!!event });
+      prev = print;
+    }
+    rows.push(row);
     image.src = '';
   }
   return rows;
 }
 
-async function drawShort({ host, game, labels, note, title, cue }) {
+async function drawShort({ host, game, labels, note, title, cue, dynamic }) {
   const logo = document.getElementById('logo');
   await logo.decode();
   const sheet = document.createElement('canvas');
@@ -58,7 +84,8 @@ async function drawShort({ host, game, labels, note, title, cue }) {
       put(String(n), x + 170, 337, 114, 70, hot ? ink : cream);
     }
   }
-  const text = cue.text || (cue.at < 2 ? title : '');
+  if (dynamic) put(title, 532, 300, 915, 77, green, 'center', 9);
+  const text = cue.text || (!dynamic && cue.at < 2 ? title : '');
   if (text) {
     const chars = Array.from(text);
     const rows = [];

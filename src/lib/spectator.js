@@ -1,7 +1,7 @@
 const { randomUUID } = require('node:crypto');
 
 // 觀戰只有主程序能開啟實存。雲端只有候選標籤，沒有檔案路徑、畫面與寫入權。
-function createSpectatorController({ cloud, obs, notify, now = Date.now, pause }) {
+function createSpectatorController({ cloud, obs, notify, now = Date.now, canRoll = () => false, pause }) {
   let current;
   const valid = s => current === s && s.ready && cloud.isConnected() && now() - s.ack < 9000;
   const stop = reason => {
@@ -13,10 +13,11 @@ function createSpectatorController({ cloud, obs, notify, now = Date.now, pause }
     notify({ kind: 'stop', reason });
   };
 
-  async function start({ code, source, ai, save }) {
+  async function start({ code, source, ai, save, rolling }) {
     if (current || !cloud.isConnected() || !/^[a-z][a-z0-9_]{1,23}$/.test(code)) return false;
     const program = source === 'obs';
     const s = current = { code, program, id: randomUUID(), ready: false, save: program && save === true,
+      rolling: program && save === true && rolling === true && canRoll(), rolls:0,
       ack: now(), last: 0, sequence: 0, started: now() };
     pause(true);
     s.timer = setInterval(() => {
@@ -48,7 +49,7 @@ function createSpectatorController({ cloud, obs, notify, now = Date.now, pause }
     if (!s.save) return report('simulated');
     // 至少累積一段本場畫面，避免把測試前的 OBS 畫面當成觀戰精華。
     if (now() - s.started < s.seconds * 1000) return report('warmup');
-    const guard = seconds => valid(s) && s.program && s.save && now() - s.last < 4000 && seconds === s.seconds;
+    const guard = seconds => valid(s) && s.program && s.save && now() - s.last < 4000 && seconds === s.seconds && (!msg.rolling || (s.rolling && canRoll()));
     if (!guard(s.seconds)) return report('stale');
     try {
       const r = await obs.saveReplay('觀戰-' + msg.label, '', { guard, scene: s.scene });
@@ -63,10 +64,11 @@ function createSpectatorController({ cloud, obs, notify, now = Date.now, pause }
     if (msg.kind === 'ready' && !s.ready && msg.code === s.code) {
       s.ack = s.started = now();
       s.ready = true;
+      s.next = s.started + s.seconds * 1000;
       notify({ kind: 'ready', ai: msg.ai, scene: s.scene, save: s.save, id: s.id, seconds: s.seconds });
     } else if (valid(s)) {
       if (msg.kind === 'ack') s.ack = now();
-      if (msg.kind === 'clip') void clip(s, { label: msg.label, sequence: msg.sequence });
+      if (msg.kind === 'clip' && !s.rolling) void clip(s, { label: msg.label, sequence: msg.sequence });
       if (msg.kind === 'review' || msg.kind === 'note') notify({ kind: msg.kind, text: msg.text, ai: !!msg.ai });
     }
   }
@@ -79,7 +81,7 @@ function createSpectatorController({ cloud, obs, notify, now = Date.now, pause }
     if (data.action === 'cancelSave' && s) { s.save = false; return true; }
     if (!s || !valid(s) || data.id !== s.id) return false;
     if (data.action === 'save' && s.program && s.save) {
-      if (s.manualAt && now() - s.manualAt < 6000) return false;
+      if (s.saving || (s.manualAt && now() - s.manualAt < 6000)) return false;
       s.manualAt = now();
       await clip(s, { label: '手動選片', manual: true });
       return true;
@@ -102,6 +104,13 @@ function createSpectatorController({ cloud, obs, notify, now = Date.now, pause }
     const event = ['tower', 'towerLost', 'lightDragon', 'dragon', 'slayer', 'darkSlayer'].includes(data.event) ? data.event : undefined;
     const token = /^[a-f0-9]{24}$/.test(data.token) ? data.token : undefined;
     s.last = now();
+    if (s.rolling && !canRoll()) { s.rolling = false; s.save = false; }
+    if (s.rolling && s.save && s.rolls < 12 && now() >= s.next && !s.saving) {
+      s.next = now() + Math.max(s.seconds - 10,15) * 1000;
+      s.rolls++;
+      s.saving = true;
+      void clip(s,{ manual:true, rolling:true, label:'自動選片' }).finally(() => { s.saving = false; });
+    }
     return cloud.send({ type: 'spectator', id: s.id, action: 'sample', values, token, gold, event });
   }
 
