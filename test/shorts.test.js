@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { planShort } = require('../src/lib/shortPlan');
 const { createShortQueue, manualReplay } = require('../src/lib/shortQueue');
-const { localFile } = require('../src/lib/shortMedia');
+const { localFile, run } = require('../src/lib/shortMedia');
 
 const frame = (t, K, D, A) => ({ t, values: { K, D, A } });
 const fixture = (...states) => states.flatMap(([t, ...values]) => [frame(t, ...values), frame(t + .3, ...values)]);
@@ -72,4 +72,9 @@ test('本機單工並限制三個待處理，取消清空佇列，雲端網址�
   assert.equal(calls, 1);
   assert.equal(q.status().pending, 0);
   assert.equal(q.status().busy, false);
+});
+
+test('等待時間帶小數也能跑，長影片不會一開始就失敗', async () => {
+  // run 會先帶 -v，node 收到就印出版本，不需要 FFmpeg。
+  assert.match(await run(process.execPath, [], undefined, 669433.33), /^v\d+/);
 });

@@ -31,7 +31,7 @@ function run(bin, args, signal, ms = 180000) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(Error('已停止輸出'));
     const child = spawn(bin, ['-v', 'error', ...args], { windowsHide: true, signal,
-      stdio: ['ignore', 'pipe', 'pipe'], timeout: ms, killSignal: 'SIGKILL' });
+      stdio: ['ignore', 'pipe', 'pipe'], timeout: Math.ceil(ms), killSignal: 'SIGKILL' });
     try { if (child.pid) os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {}
     let data = '', err = '';
     child.stdout.on('data', b => { if (data.length < 100000) data += b; });
