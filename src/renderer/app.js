@@ -1435,14 +1435,21 @@ let _sttChunks = [], _sttEpoch = 0, _sttStarting = false;
 const speechQueue = perceptionCore.createSpeechQueue(transcribeUtterance,
   () => appendLog({ level: 'warn', msg: 'STT 忙碌，已略過最舊的待辨識片段。可調低模型等級。' }),
   e => appendLog({ level: 'warn', msg: 'STT 辨識失敗 ' + e.message }));
-let combatActive = false, combatBusy = false;
+let combatActive = false, combatTalk = 'low', combatBusy = false;
+const COMBAT_HINTS = {
+  off: '關掉後他不會自己開口聊戰況，也不會主動看戰況畫面找片段',
+  low: '首殺、連殺、逆轉才接，約 3 分鐘一次，你講話時先等',
+  normal: '加上戰況轉折和勝敗，約 2 分鐘一次，你講話時先等',
+  high: '單殺、陣亡也接，約 1 分鐘一次，你講話時先等',
+};
+const combatValue = () => combatActive ? combatTalk : 'off';
 const micReporter = perceptionCore.createMicReporter(value => window.characast.sendActivity(value));
 function combatHint() {
   const ready = combatActive && _sttLocalOn && _visLocalOn && _sttTier && _visTier;
   $('combat-preview').disabled = combatBusy || !ready;
   $('combat-hint').textContent = combatActive && !ready
-    ? '等待聽覺、視覺與麥克風就緒。'
-    : '輕陪伴：你說話時先安靜，重要戰況至少間隔 3 分鐘才接。試跑只顯示在這裡';
+    ? '等待聽覺、視覺與麥克風就緒'
+    : COMBAT_HINTS[combatValue()];
 }
 async function changeCombat(preview) {
   if (combatBusy) return;
@@ -1451,18 +1458,19 @@ async function changeCombat(preview) {
   const out = $('combat-result');
   out.textContent = preview ? '正在試跑…' : '儲存中…';
   try {
-    const r = await (preview ? window.characast.previewCombat() : window.characast.setCombat($('combat-enabled').checked));
+    const r = await (preview ? window.characast.previewCombat() : window.characast.setCombat($('combat-enabled').value));
     if (!r || r.error) throw new Error(r?.error || '沒有收到回應');
     if (preview) out.textContent = r.name + '「' + r.text + '」';
     else {
       combatActive = r.enabled === true;
+      combatTalk = COMBAT_HINTS[r.talk] ? r.talk : 'low';
       if (!combatActive) micReporter.note(null);
-      out.textContent = combatActive ? '已開啟戰況評論' : '已關閉戰況評論';
+      out.textContent = '已儲存';
     }
   } catch (e) { out.textContent = e.message; }
   finally {
     combatBusy = false;
-    $('combat-enabled').checked = combatActive;
+    $('combat-enabled').value = combatValue();
     $('combat-enabled').disabled = false;
     combatHint();
   }
@@ -1776,7 +1784,8 @@ async function syncPerception(refresh) {
   $('combat-panel').hidden = !visAvail || !cfg.combatSupported;
   if (!combatBusy) {
     combatActive = Boolean(visAvail && cfg.combatSupported && cfg.combatComment);
-    $('combat-enabled').checked = combatActive;
+    combatTalk = COMBAT_HINTS[cfg.combatTalk] ? cfg.combatTalk : 'low';
+    $('combat-enabled').value = combatValue();
     if (!combatActive) micReporter.note(null);
     combatHint();
   }

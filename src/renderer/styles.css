@@ -200,6 +200,8 @@ button.hint-link:hover { background: none; color: #ffbd99 }
 #reply-history b { color:var(--accent); margin-right:10px }
 #reply-history p { font-size:14px; white-space:pre-wrap; color:var(--text); margin:1px 0 0 }
 #combat-panel { margin:10px 0; padding:10px 12px; border:1px solid var(--line); border-radius:8px }
+#combat-panel select { width:auto; min-width:96px }
+#combat-panel label.check-row { align-items:center }
 #combat-panel .ghost { padding:6px 12px; width:auto }
 #combat-result:not(:empty) { color:var(--accent); overflow-wrap:anywhere; line-height:1.6 }
 .tabs-nav {

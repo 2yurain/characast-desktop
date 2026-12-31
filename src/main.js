@@ -316,8 +316,9 @@ ipcMain.on('streamer:activity', (_e, speaking) => {
   }
 });
 
+// action:preview 試跑，或 off / low / normal / high（主動聊戰況的話量）
 ipcMain.handle('combat:settings', async (_e, action) => {
-  if (!cloud.isConnected() || (action !== 'preview' && typeof action !== 'boolean')) return { error: '請先連上 CharaCast' };
+  if (!cloud.isConnected() || !['preview', 'off', 'low', 'normal', 'high'].includes(action)) return { error: '請先連上 CharaCast' };
   return new Promise(resolve => {
     function finish(r) {
       clearTimeout(timeout);
@@ -327,7 +328,7 @@ ipcMain.handle('combat:settings', async (_e, action) => {
     const receive = msg => { if (msg.type === 'combat.result') finish(msg); };
     const timeout = setTimeout(() => finish({ error: '連線逾時，請稍後再試' }), 25000);
     cloud.on('message', receive);
-    cloud.send({ type: 'combat.settings', ...(action === 'preview' ? { preview: true } : { enabled: action }) });
+    cloud.send({ type: 'combat.settings', ...(action === 'preview' ? { preview: true } : { enabled: action !== 'off', ...(action !== 'off' && { talk: action }) }) });
   });
 });
 

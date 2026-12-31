@@ -42,7 +42,7 @@ contextBridge.exposeInMainWorld('characast', {
   onPerceptionChanged: (cb) => ipcRenderer.on('perception:changed', () => cb()),
   // 本地 whisper 辨識出的主播語音 → main → cloud(只送短文字當脈絡)
   sendActivity: (speaking) => ipcRenderer.send('streamer:activity', speaking),
-  setCombat: (enabled) => ipcRenderer.invoke('combat:settings', enabled),
+  setCombat: (value) => ipcRenderer.invoke('combat:settings', value),
   previewCombat: () => ipcRenderer.invoke('combat:settings', 'preview'),
   // 直播開關(AI 回應 / AI 語音)
   getControls: () => ipcRenderer.invoke('controls:get'),
