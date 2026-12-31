@@ -26,7 +26,9 @@ async function createSpectatorReader(mod, replay = false) {
         delete values['我方經濟'];
         delete values['敵方經濟'];
       }
-      return { values, gold: pair, token: mod.vision.token, mismatch };
+      // 模組另外宣告主體血條時才追蹤，參數來自模組，不套用其他遊戲的外觀。
+      const bar = replay && mod.subject?.bar && !mismatch ? subjectBar.find(image, { x:0,y:0,w:1,h:1 }, mod.subject.bar) : null;
+      return { values, gold: pair, token: mod.vision.token, mismatch, ...(bar && { bar, hp:bar.hp }) };
     }
     const panel = arenaGold.inspect(image);
     if (panel?.confidence >= .70) return { values: {}, gold: panel.pair };
@@ -37,8 +39,9 @@ async function createSpectatorReader(mod, replay = false) {
       const possible = (v['人頭-我'] == null || v.K+v.A <= v['人頭-我']) &&
         (v['人頭-敵'] == null || v.D <= v['人頭-敵']);
       const rect = { x:pad/canvas.width, y:pad/canvas.height, w:width/canvas.width, h:height/canvas.height };
+      const bar = result ? arenaVision.inspectPlayerBar(image,rect) : null;
       return { values:complete && possible ? v : {}, board:!!result, event:replayBanner.inspect(image,rect),
-        hp:result ? arenaVision.inspectPlayerHealth(image,rect) : null };
+        hp:bar?.hp ?? null, bar };
     }
     const values = track(result && perceptionCore.readScoreboard(result.values), Date.now());
     return { values: values || {}, event: result && replayBanner.inspect(image, result.rect) };

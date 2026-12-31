@@ -1,19 +1,24 @@
 'use strict';
 
 // 讀取器與觀戰共用，輸入只限這一份重播在工作目錄內取出的影格。
-async function readShortFrames({ urls, mod, start, fps, scan }) {
+async function readShortFrames({ urls, mod, start, fps, scan, dense }) {
   const read = mod?.vision || mod?.profile === 'arena' ? await createSpectatorReader(mod,scan) : () => ({ values: {} });
   const thumb = document.createElement('canvas');
   thumb.width = 24;
   thumb.height = 14;
   const ctx = thumb.getContext('2d', { willReadFrequently: true });
+  // 加密取樣另存較細的亮度格，供鏡頭位移、主體走位與閃光落點使用。
+  const fine = document.createElement('canvas');
+  fine.width = 32;
+  fine.height = 18;
+  const fineCtx = fine.getContext('2d', { willReadFrequently: true });
   let prev;
   const rows = [];
   for (const [i, src] of urls.entries()) {
     const image = new Image();
     image.src = src;
     await image.decode();
-    const { values, event, hp, board, gold } = read(image);
+    const { values, event, hp, board, gold, bar } = read(image);
     const row = { t: start + (i + .5) / fps, values };
     if (scan) {
       // 大幅位移與中心色彩突變只用於提名，不能據此宣告戰果。
@@ -33,6 +38,13 @@ async function readShortFrames({ urls, mod, start, fps, scan }) {
         print.push(l);
       }
       Object.assign(row, { print, blank:dark>125 || edge>60, motion:moved/140, flash:flash/140, event, hp, board, panel:!!gold });
+      if (bar) row.bar = { hp:bar.hp, x:bar.x, y:bar.y };
+      if (dense) {
+        fineCtx.drawImage(image, 0, 0, 32, 18);
+        const fp = fineCtx.getImageData(0, 0, 32, 18).data, grid = [];
+        for (let j = 0; j < fp.length; j += 4) grid.push((fp[j] + fp[j+1]*2 + fp[j+2]) >> 2);
+        row.grid = grid;
+      }
       prev = print;
     }
     rows.push(row);

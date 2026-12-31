@@ -7,6 +7,53 @@ const { pathToFileURL } = require('node:url');
 const { randomUUID } = require('node:crypto');
 const { studio, run, probe, mediaTools, fileOnly, localFile, renderShort } = require('./shortMedia');
 const { gameRect, windows, shortlist, rankCasts, castPlan } = require('./castTimeline');
+const { track, summarize, pickTimes } = require('./castTrack');
+
+const DENSE_FPS = 4, BEFORE = 5.5, AFTER = 3.5;
+
+// 每秒一張只負責找候選。入圍的片段回原片，在前後九秒改成每秒四張，
+// 追蹤主體血量、走位與落點後，再挑出送審的六張影格。失敗就沿用原本的影格。
+async function densify(choices, { mod, work, signal, progress = () => {} }) {
+  if (!choices.length) return;
+  const [ffmpeg] = await mediaTools();
+  const reader = await studio(signal);
+  const anchor = Array.isArray(mod?.subject?.anchor) ? mod.subject.anchor : undefined;
+  try {
+    for (const [i,c] of choices.entries()) {
+      signal.throwIfAborted();
+      progress('加密取樣 ' + (i+1) + ' / ' + choices.length);
+      const from = Math.max(0, c.t - BEFORE), until = Math.min(c.duration, c.t + AFTER);
+      if (until - from < 3) continue;
+      const folder = path.join(work, 'dense-' + i);
+      try {
+        await fs.mkdir(folder);
+        await run(ffmpeg, ['-nostdin',...fileOnly,'-threads','2','-ss',from.toFixed(3),'-i',c.file,'-t',(until-from).toFixed(3),'-an',
+          '-vf',c.crop + ',fps=' + DENSE_FPS + ',scale=1536:864:force_original_aspect_ratio=decrease','-q:v','3','-threads','2',
+          path.join(folder,'%05d.jpg')], signal, 120000);
+        const images = (await fs.readdir(folder)).sort().map(name => path.join(folder,name));
+        if (images.length < 8) continue;
+        // 與每秒一張的影格用同一套時間標記（取樣點 + 0.5 秒）。
+        const start = from + .5 - .5/DENSE_FPS;
+        const rows = await reader.read({ urls:images.map(f => pathToFileURL(f).href), mod, start, fps:DENSE_FPS, scan:true, dense:true });
+        const pts = track(rows.map(r => ({ t:r.t - c.t, grid:r.grid, bar:r.bar }))
+          .filter(r => r.t >= -BEFORE && r.t <= AFTER), anchor);
+        const times = pickTimes(summarize(pts), c.facts);
+        const frame = rel => {
+          let best = -1;
+          rows.forEach((r,j) => { if (best < 0 || Math.abs(r.t - c.t - rel) < Math.abs(rows[best].t - c.t - rel)) best = j; });
+          return best >= 0 && Math.abs(rows[best].t - c.t - rel) <= .2 ? images[best] : null;
+        };
+        const picked = times.map(frame);
+        if (picked.some(f => !f)) continue;
+        c.images = picked;
+        c.times = times;
+        c.track = summarize(pts, times);
+      } catch (e) {
+        if (signal.aborted) throw e;
+      }
+    }
+  } finally { reader.close(); }
+}
 
 // 只在本機取樣。暫存資料夾不含帳號，結束或取消即移除。
 async function scanFiles({ files, box, mod, work, progress, signal, onScan }) {
@@ -46,15 +93,17 @@ async function castBatch(opts) {
   const work = await fs.mkdtemp(path.join(os.tmpdir(),'characast-cast-'));
   try {
     const all = await scanFiles({ files, box, mod:context.mod, work, progress, signal });
-    return await reviewBatch(all,opts);
+    const refine = choices => densify(choices,{ mod:context.mod, work, signal, progress });
+    return await reviewBatch(all,{ refine, ...opts });
   } finally { await fs.rm(work,{ recursive:true, force:true }).catch(() => {}); }
 }
 
 // 初評、複核、選片與輸出共用同一批本機證據。模型不接收檔案名稱或來源位置。
 async function reviewBatch(all,{ files, context, dir, progress = () => {}, signal, voice, focus, pictures, request,
-  history = [], automatic = false, inspect = () => {} }) {
+  history = [], automatic = false, inspect = () => {}, refine }) {
   const batch = randomUUID();
   const choices = shortlist(all.filter(c => pictures || c.facts.length),automatic ? 2 : 12,history,pictures);
+  if (pictures && refine) await refine(choices);
   if (!pictures && !choices.length) {
     return { output:[],message:'沒有穩定的數值變化，未送審。請確認遊戲模組和範圍，或另外同意傳送縮圖。' };
   }
@@ -76,7 +125,8 @@ async function reviewBatch(all,{ files, context, dir, progress = () => {}, signa
     }
     const action = ticket ? 'check' : 'review';
     const response = await request({ action, ticket,batch,pictures,images,delivery:true,
-      scene:pictures && c.movement>0,tally:c.tally || undefined,facts:c.facts.slice(0,10),code:context.mod?.code || '' });
+      scene:pictures && c.movement>0,tally:c.tally || undefined,facts:c.facts.slice(0,10),code:context.mod?.code || '',
+      ...(pictures && c.times && { times:c.times }), ...(pictures && c.track && { track:c.track }) });
     c.review = response.review;
     inspect({ action,file:c.file,t:c.t,energy:c.energy,facts:c.facts,review:c.review });
   }

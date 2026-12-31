@@ -187,54 +187,15 @@ const arenaVision = (() => {
 
   // 保守估計中央角色的綠色血條。只在已定位遊戲矩形時使用，要求矩形暗邊框與綠色填充。
   // 相近的兩條、看不清、草叢和純特效都回 null。這只是送 AI 複核的候選，不是血量事實。
+  // 視角角色頭上的綠色血條。演算法在 subjectBar，這裡只放本遊戲的外觀參數。
+  const playerBar = { fill:{ channel:1, min:105, margin:[26,20], dark:90 }, region:[.35,.61,.24,.57],
+    widths:[.078,.080,.082], minRun:.014, maxRun:.105, edge:[.003,.011], spread:[.065,.04], agree:.22, minSize:[480,220] };
+  const bars = typeof subjectBar !== 'undefined' ? subjectBar : require('./subjectBar');
+  function inspectPlayerBar(image, rect) {
+    return bars.find(image, rect, playerBar);
+  }
   function inspectPlayerHealth(image, rect) {
-    if (!image || !rect || ![rect.x,rect.y,rect.w,rect.h].every(Number.isFinite)
-      || rect.x<0 || rect.y<0 || rect.x+rect.w>1.001 || rect.y+rect.h>1.001) return null;
-    const {width,height,data}=image;
-    const w=rect.w*width, h=rect.h*height, left=rect.x*width, top=rect.y*height;
-    if(w<480 || h<220 || data.length!==width*height*4) return null;
-    const px=(x,y)=>4*(Math.round(y)*width+Math.round(x));
-    const green=(x,y)=>{const i=px(x,y);return data[i+1]>105 && data[i+1]-data[i]>26 && data[i+1]-data[i+2]>20;};
-    const dark=(x,y)=>{const i=px(x,y);return Math.max(data[i],data[i+1],data[i+2])<90;};
-    const min=Math.max(9,Math.round(w*.014)), step=Math.max(1,Math.round(w/768));
-    const hits=[]; let checked=0;
-    for(let y=Math.round(top+h*.24);y<top+h*.57;y+=step) {
-      for(let x=Math.round(left+w*.35);x<left+w*.61;x++) {
-        if(!green(x,y) || green(x-1,y)) continue;
-        let run=0;while(run<w*.105 && green(x+run,y)) run++;
-        if(run<min) { x+=Math.max(0,run-1);continue; }
-        if (++checked>180) return null; // 雜訊過多就放棄，不擋渲染執行緒
-        // 血條有固定窄高度；上下找到暗邊，同一行至少 90% 像素為綠填充或暗底。
-        for(const barW of [.078,.080,.082].map(v=>Math.round(w*v))) {
-          if(run>barW+2) continue;
-          for(let dy=Math.max(2,Math.round(w*.003));dy<=Math.round(w*.011);dy+=step) {
-            let edge=0,body=0,fill=0,seenDark=0,n=0;
-            for(let j=0;j<barW;j+=step) {
-              const g=green(x+j,y), d=dark(x+j,y);
-              if(g) fill++;
-              if(d) seenDark++;
-              if(g||d) body++;
-              if(dark(x+j,y-dy)&&dark(x+j,y+dy)) edge++;
-              n++;
-            }
-            // 兩側需有暗邊，右方填充之外不能繼續呈現綠條。
-            if(edge/n<.82 || body/n<.93 || fill/n<.10 || (fill+seenDark)/n<.93
-              || !dark(x-2,y) || !dark(x+barW,y)) continue;
-            // 固定 HUD 寬度；血條右側可能是深色地形，不能以背景色猜血量。
-            hits.push({ x:x+barW/2, y, hp:fill/n, score:edge/n+body/n });
-          }
-        }
-        x+=Math.max(0,run-1);
-      }
-    }
-    if(!hits.length) return null;
-    hits.sort((a,b)=>b.score-a.score);
-    const best=hits[0];
-    // 不猜中央附近多個角色中哪一個是主播。
-    if(hits.some(c=>Math.abs(c.x-best.x)>w*.065 || Math.abs(c.y-best.y)>h*.04))return null;
-    const values=hits.map(x=>x.hp);
-    if(Math.max(...values)-Math.min(...values)>.22)return null;
-    return best.hp;
+    return inspectPlayerBar(image, rect)?.hp ?? null;
   }
 
   // 缺欄絕不補上一幀。保留近期通過檢查的下限，避免比分倒退。
@@ -259,6 +220,6 @@ const arenaVision = (() => {
     };
   }
 
-  return { inspect, createTracker, inspectPlayerHealth };
+  return { inspect, createTracker, inspectPlayerHealth, inspectPlayerBar, playerBar };
 })();
 if (typeof module !== 'undefined') module.exports = arenaVision;
