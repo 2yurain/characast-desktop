@@ -8,6 +8,7 @@ const { pathToFileURL } = require('node:url');
 const { randomUUID } = require('node:crypto');
 const { planShort } = require('./shortPlan');
 const { scripts } = require('./shortCaster');
+const { gameRect } = require('./castTimeline');
 
 function localFile(file) {
   return typeof file === 'string' && path.isAbsolute(file) && !/^[\\/]{2}/.test(file)
@@ -65,7 +66,7 @@ async function studio(signal) {
   try {
     await win.loadFile(path.join(__dirname, '../renderer/shortStudio.html'));
     const invoke = (method, input) => win.webContents.executeJavaScript(method + '(' + JSON.stringify(input) + ')');
-    return { read: input => invoke('readShortFrames', input), paint: input => invoke('drawShort', input), close };
+    return { read: input => invoke('readShortFrames', input), paint: input => invoke('drawShort', input), locate: input => invoke('locateShortGame', input), close };
   } catch (e) { close(); throw e; }
 }
 
@@ -129,7 +130,7 @@ function buildMix({ plan, meta, file, work, output, focus, tracks }) {
     '-movflags', '+faststart', '-t', String(plan.length), output];
 }
 
-async function renderShort({ file, dir, context, signal, progress = () => {}, focus = true, variant = 0, voice = true, cast }) {
+async function renderShort({ file, dir, context, signal, progress = () => {}, focus = true, variant = 0, voice = true, cast, box }) {
   if (!localFile(file) || !(await fs.lstat(file)).isFile()) throw Error('請使用本機重播影片');
   const [ffmpeg, ffprobe] = await mediaTools();
   const meta = await probe(ffprobe, file, signal);
@@ -142,7 +143,7 @@ async function renderShort({ file, dir, context, signal, progress = () => {}, fo
   const output = path.join(dir, '.' + name + '.partial.mp4');
   let win;
   try {
-    let rows = [];
+    let rows = [], area = box || null;
     const { mod } = context;
     if (!cast && (mod?.vision || mod?.profile === 'arena')) {
       const fps = 3, start = Math.max(0, meta.duration - 68);
@@ -153,8 +154,13 @@ async function renderShort({ file, dir, context, signal, progress = () => {}, fo
       const urls = (await fs.readdir(work)).filter(n => n.endsWith('.jpg')).sort().map(n => pathToFileURL(path.join(work, n)).href);
       win = await studio(signal);
       rows = await win.read({ urls, mod, start, fps });
+      if (!area && mod.profile === 'arena') area = await win.locate({ urls: Array.from({ length: Math.min(12, urls.length) },
+        (_, i) => urls[Math.floor((i + .5) * urls.length / Math.min(12, urls.length))]) });
     }
     const plan = cast?.plan || planShort({ ...context, duration: meta.duration, variant, rows });
+    // 放大時以遊戲中央為準，不是整張直播畫面的中央，不然主角會被擠到旁邊
+    const zoom = focus && (!!cast || plan.cues.some(c => c.nums.length));
+    if (!cast && zoom && area) plan.crop = gameRect(area, meta);
     progress('編排直式畫面與字幕');
     if (!win) win = await studio(signal);
     for (const [i, cue] of plan.cues.entries()) {
@@ -181,7 +187,7 @@ async function renderShort({ file, dir, context, signal, progress = () => {}, fo
       if (sec > 0 && speed <= (cast ? 1.55 : 1.22)) tracks.push({ at: b.at, sec: sec / speed, file: part, speed });
     }
     progress('輸出 1080 × 1920');
-    await run(ffmpeg, buildMix({ plan, meta, file, work, output, focus: focus && (!!cast || plan.cues.some(c => c.nums.length)), tracks }), signal);
+    await run(ffmpeg, buildMix({ plan, meta, file, work, output, focus: zoom, tracks }), signal);
     const info = await probe(ffprobe, output, signal);
     if (info.width !== 1080 || info.height !== 1920 || Math.abs(info.duration - plan.length) > .35
       || ((meta.audio || tracks.length) && !info.audio)) throw Error('成品檢查未通過');

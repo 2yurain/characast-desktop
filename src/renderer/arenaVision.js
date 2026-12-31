@@ -139,14 +139,15 @@ const arenaVision = (() => {
 
   // 依 HUD 預估上下邊界，再沿長邊找遊戲和黑邊、外框的交界。
   // 左界允許 16:9 到超寬手機，沒有明顯接縫的全螢幕則取畫面邊緣。
-  function gameRect(image, anchor) {
+  function gameRect(image, anchor, floor = 18, near = 273) {
     const { data, width, height } = image;
     const { x, y, scale: s } = anchor;
+    let open = false;
     const edge = (alongX, low, high, from, to, fallback) => {
       const limit = alongX ? width : height;
       const step = alongX ? 1 : width;
       const end = Math.min(alongX ? height : width, to);
-      let best = 18, found = Math.round(fallback);
+      let best = floor, found = Math.round(fallback), sure = false;
       for (let i = Math.max(2, Math.ceil(low)); i < Math.min(limit-1, high); i++) {
         let sum = 0, count = 0;
         for (let j = Math.max(0, Math.round(from)); j < end; j += 6) {
@@ -155,16 +156,18 @@ const arenaVision = (() => {
           sum += Math.min(80, diff);
           count++;
         }
-        if (count && sum/count > best) { best = sum/count; found = i; }
+        if (count && sum/count > best) { best = sum/count; found = i; sure = true; }
       }
+      open = !sure;
       return Math.max(0, Math.min(limit, found));
     };
     const top = edge(false, y-52*s, y-20*s, x-750*s, x+250*s, y-35*s);
     const bottom = edge(false, y+568*s, y+685*s, x-750*s, x+250*s, y+630*s);
-    const right = edge(true, x+273*s, x+442*s, top+40*s, bottom, x+357*s);
+    const right = edge(true, x+near*s, x+442*s, top+40*s, bottom, x+357*s);
+    const loose = open;   // 右邊沒有明確邊界，是估的
     const h = bottom-top;
     const left = edge(true, right-2.55*h, right-1.59*h, top+40*s, bottom, right-2.16*h);
-    return { x: left/width, y: top/height, w: (right-left)/width, h: h/height };
+    return { x: left/width, y: top/height, w: (right-left)/width, h: h/height, open: loose };
   }
 
   function inspect(image) {
@@ -220,6 +223,6 @@ const arenaVision = (() => {
     };
   }
 
-  return { inspect, createTracker, inspectPlayerHealth, inspectPlayerBar, playerBar };
+  return { inspect, gameRect, createTracker, inspectPlayerHealth, inspectPlayerBar, playerBar };
 })();
 if (typeof module !== 'undefined') module.exports = arenaVision;

@@ -1,0 +1,119 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const EventEmitter = require('node:events');
+const { shortStudio } = require('../src/lib/shortStudio');
+const { cluster, toBox } = require('../src/renderer/gameLocate');
+
+const tick = () => new Promise(r => setTimeout(r, 15));
+const arena = { code: 'aov', label: '傳說對決', profile: 'arena' };
+
+function setup({ castBatch, store = {} } = {}) {
+  const calls = [], states = [], sent = [];
+  let invoke;
+  const values = new Map(Object.entries({ desktopToken: 'token-for-this-pairing', ...store }));
+  const cloud = Object.assign(new EventEmitter(), { ws: {}, isConnected: () => true, send: m => { sent.push(m); return true; } });
+  const contents = { send: (_n, s) => states.push(s) };
+  const studio = shortStudio({ app: { getPath: () => 'C:\\video', on() {} }, ipcMain: { handle: (_n, f) => { invoke = f; } },
+    shell: {}, dialog: {}, window: () => ({ isDestroyed: () => false, webContents: contents }), cloud,
+    obs: { isConnected: () => true, saveReplay: async () => ({ ok: true, path: 'C:\\r\\a.mp4' }) },
+    settings: { get: k => values.get(k), set: (k, v) => values.set(k, v), delete: k => values.delete(k) },
+    render: { renderShort: async a => { calls.push(['basic', a]); return { file: 'b.mp4' }; },
+      castBatch: async a => { calls.push(['fine', a]); return castBatch ? castBatch(a) : { file: 'f.mp4', message: '好了' }; } } });
+  const config = extra => cloud.emit('message', { type: 'perception.config', shortsAdmin: true, spectatorAdmin: true, castSupported: true,
+    autoClip: false, spectatorModules: [arena], ...extra });
+  const clip = async mod => { studio.fromSpectator({ kind: 'clip', status: 'saved', path: 'C:\\r\\' + Math.random() + '.mp4', code: mod }); await tick(); };
+  return { studio, calls, states, sent, values, cloud, config, clip, act: (a, v) => invoke({ sender: contents }, a, v), last: () => states.at(-1) };
+}
+
+test('預設一般：保留原音、不加賽評、不碰雲端選片', async () => {
+  const s = setup();
+  s.config();
+  await s.clip('aov');
+  assert.equal(s.last().style, 'basic');
+  assert.equal(s.calls[0][0], 'basic');
+  assert.equal(s.calls[0][1].voice, false);
+  assert.equal(s.calls[0][1].context.caster, false);
+});
+
+test('沒同意就選不到精緻，同意後會記住，換一次配對要重新問，收回就回到一般', async () => {
+  const s = setup();
+  s.config();
+  assert.equal(await s.act('style', 'fine'), false);
+  assert.equal(await s.act('batch', 'aov'), false);
+  assert.ok(await s.act('consent', true));
+  assert.ok(await s.act('style', 'fine'));
+  await s.clip('aov');
+  assert.equal(s.calls.at(-1)[0], 'fine');
+  assert.equal(s.calls.at(-1)[1].pictures, true);
+  s.cloud.ws = {};
+  s.config();
+  assert.equal(s.last().style, 'fine');
+  s.values.set('desktopToken', 'another-account-pairing');
+  s.config();
+  assert.equal(s.last().style, 'basic');
+  assert.equal(s.last().consented, false);
+  s.values.set('desktopToken', 'token-for-this-pairing');
+  await s.act('consent', false);
+  await s.clip('aov');
+  assert.equal(s.calls.at(-1)[0], 'basic');
+});
+
+test('精緻找不到遊戲畫面時改用一般，不會把整張畫面送出去；其他錯誤照常回報', async () => {
+  let error = Object.assign(Error('x'), { code: 'NO_GAME' });
+  const s = setup({ castBatch: async () => { throw error; } });
+  s.config();
+  await s.act('consent', true);
+  await s.act('style', 'fine');
+  await s.clip('aov');
+  assert.deepEqual(s.calls.map(c => c[0]), ['fine', 'basic']);
+  assert.match(s.last().last.message, /一般/);
+  error = Error('額度用完');
+  await s.clip('aov');
+  assert.equal(s.calls.length, 3);
+  assert.match(s.last().last.message, /額度用完/);
+});
+
+test('AI 視覺關著時精緻先退回一般；離線沒帶遊戲時用唯一支援的那款', async () => {
+  const s = setup();
+  s.config();
+  await s.act('consent', true);
+  await s.act('style', 'fine');
+  s.config({ castSupported: false });
+  await s.clip('aov');
+  assert.equal(s.calls.at(-1)[0], 'basic');
+  s.config();
+  await s.clip('');
+  assert.equal(s.calls.at(-1)[1].context.mod.code, 'aov');
+});
+
+test('自動剪以雲端為準：雲端沒給就不能切，切換只送要求，收到回報才變', async () => {
+  const s = setup();
+  s.config({ autoClip: undefined });
+  assert.equal(await s.act('auto', true), false);
+  s.config();
+  assert.ok(await s.act('auto', true));
+  assert.deepEqual(s.sent.at(-1), { type: 'shorts.auto', on: true });
+  assert.equal(s.last().auto, false);
+  s.cloud.emit('message', { type: 'shorts.auto', on: true });
+  assert.equal(s.last().auto, true);
+});
+
+test('自己框的位置要合理才存，改回自動就清掉', async () => {
+  const s = setup();
+  s.config();
+  assert.equal(await s.act('box', [0, 0, 5, 5]), false);
+  assert.ok(await s.act('box', [0, 14.6, 79.2, 73.4]));
+  assert.deepEqual(s.last().box, [0, 14.6, 79.2, 73.4]);
+  await s.act('box', null);
+  assert.equal(s.last().box, null);
+});
+
+test('遊戲定位只採一致的多張；右邊不明確又沒貼齊畫面就不猜', () => {
+  const at = (x, n) => Array.from({ length: n }, () => ({ anchor: { x, y: 200, scale: 1.2 } }));
+  assert.equal(cluster([...at(1200, 7), ...at(1000, 2)]).length, 7);
+  assert.equal(cluster([...at(1200, 5), ...at(1000, 5)]), null);
+  assert.equal(cluster(at(1200, 4)), null);
+  assert.deepEqual(toBox({ x: 0, y: .146, w: .792, h: .734, open: false }), [0, 14.6, 79.2, 73.4]);
+  assert.equal(toBox({ x: 0, y: .146, w: .859, h: .734, open: true }), null);
+  assert.deepEqual(toBox({ x: 0, y: 0, w: .98, h: 1, open: true }), [0, 0, 100, 100]);
+});

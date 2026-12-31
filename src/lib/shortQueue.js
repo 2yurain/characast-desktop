@@ -12,7 +12,7 @@ function createShortQueue({ render, notify, allowed, directory, options }) {
   async function drain() {
     if (current || !pending.length) return;
     const task = current = pending.shift();
-    const watchdog = setTimeout(() => task.cancel.abort(), task.options?.castOptions ? 1200000 : 300000);
+    const watchdog = setTimeout(() => task.cancel.abort(), task.options?.fine ? 1200000 : 300000);
     const progress = text => { if (task === current && !task.cancel.signal.aborted) report(text); };
     try {
       if (!allowed(task.socket)) return;
@@ -48,14 +48,14 @@ function createShortQueue({ render, notify, allowed, directory, options }) {
   return { status, enqueue, clear };
 }
 
-// 拿到指令後延遲四秒，讓反應也進入緩衝。只有本機允許的管理員手動請求會走這條路。
-function manualReplay({ cloud, obs, enabled, dynamic = () => false, enqueue, wait = n => new Promise(r => setTimeout(r, n)), now = Date.now }) {
+// 拿到指令後延遲四秒，讓反應也進入緩衝。自動剪的開關在雲端，收到自動要求就代表已經打開。
+function manualReplay({ cloud, obs, enabled, enqueue, wait = n => new Promise(r => setTimeout(r, n)), now = Date.now }) {
   let saving = false, last = -Infinity;
   return async msg => {
     const socket = cloud.ws;
     const valid = () => cloud.ws === socket && cloud.isConnected() && !cloud.spectatorPaused;
     const auto = msg.shorts?.version === 2 && msg.shorts.source === 'auto';
-    const local = (msg.shorts?.version === 1 || (auto && dynamic())) && enabled(socket);
+    const local = (msg.shorts?.version === 1 || auto) && enabled(socket);
     const save = () => obs.saveReplay(msg.category, msg.requester);
     if (!local) return save();
     if (saving || now() - last < 6000) return { ok: false, reason: 'replay_busy' };
@@ -68,7 +68,7 @@ function manualReplay({ cloud, obs, enabled, dynamic = () => false, enqueue, wai
       if (!r.ok || !valid()) return r;
       last = now();
       const lines = (msg.shorts.lines || []).map(l => ({ ...l, age: l.age + (last - at) / 1000 }));
-      if (r.path && enabled(socket) && (!auto || dynamic())) enqueue(r.path, { ...msg.shorts, version:1, lines }, socket);
+      if (r.path && enabled(socket)) enqueue(r.path, { ...msg.shorts, version:1, lines }, socket);
       return r;
     } finally { saving = false; }
   };

@@ -55,12 +55,29 @@ async function densify(choices, { mod, work, signal, progress = () => {} }) {
   } finally { reader.close(); }
 }
 
+// 從整支重播平均取 12 張，在本機找出遊戲位置。目前只有傳說對決的計分板認得出來。
+async function findGame({ file, duration, mod, work, reader, ffmpeg, signal }) {
+  if (mod?.profile !== 'arena') return null;
+  const folder = path.join(work, 'locate-' + randomUUID().slice(0, 8)), urls = [];
+  await fs.mkdir(folder);
+  for (let i = 0; i < 12; i++) {
+    const shot = path.join(folder, i + '.jpg');
+    await run(ffmpeg, ['-nostdin',...fileOnly,'-threads','2','-ss',(duration*(i+.5)/12).toFixed(2),'-i',file,'-an','-frames:v','1',
+      '-vf','scale=1920:1080:force_original_aspect_ratio=decrease','-q:v','2',shot], signal, 20000);
+    if (await fs.access(shot).then(() => true, () => false)) urls.push(pathToFileURL(shot).href);
+  }
+  return reader.locate({ urls });
+}
+
+const noGame = () => Object.assign(Error('找不到遊戲畫面，請到「進階」自己框一次'), { code:'NO_GAME' });
+
 // 只在本機取樣。暫存資料夾不含帳號，結束或取消即移除。
-async function scanFiles({ files, box, mod, work, progress, signal, onScan }) {
+// box 是使用者自己框的；沒框就每支各自定位，找不到的那支跳過，不會改送整張畫面。
+async function scanFiles({ files, box, mod, work, progress, signal, onScan, onFound }) {
   const [ffmpeg,ffprobe] = await mediaTools();
   const proposals = [];
   const reader = await studio(signal);
-  let total = 0;
+  let total = 0, found = 0;
   try {
     if (!files.length || files.length > 24) throw Error('每批請選 1–24 檔');
     for (const [index,file] of files.entries()) {
@@ -69,8 +86,12 @@ async function scanFiles({ files, box, mod, work, progress, signal, onScan }) {
       const meta = await probe(ffprobe,file,signal);
       total += meta.duration;
       if (total > 1800) throw Error('每批上限 30 分鐘，請分批試剪');
-      const crop = gameRect(box,meta);
       progress('分析第 ' + (index+1) + ' / ' + files.length + ' 檔重播');
+      const area = box || await findGame({ file, duration:meta.duration, mod, work, reader, ffmpeg, signal });
+      if (!area) continue;
+      found++;
+      onFound?.(area);
+      const crop = gameRect(area,meta);
       const folder = path.join(work,String(index));
       await fs.mkdir(folder);
       await run(ffmpeg,['-nostdin',...fileOnly,'-threads','2','-i',file,'-an','-vf',crop +
@@ -85,16 +106,20 @@ async function scanFiles({ files, box, mod, work, progress, signal, onScan }) {
       proposals.push(...windows(scanned));
     }
   } finally { reader.close(); }
+  if (!found) throw noGame();
   return proposals;
 }
 
 async function castBatch(opts) {
-  const { files, context, signal, box, progress = () => {} } = opts;
+  const { files, context, signal, box, onFound, progress = () => {} } = opts;
+  let used = 0;
   const work = await fs.mkdtemp(path.join(os.tmpdir(),'characast-cast-'));
   try {
-    const all = await scanFiles({ files, box, mod:context.mod, work, progress, signal });
+    const all = await scanFiles({ files, box, mod:context.mod, work, progress, signal, onFound:area => { used++; onFound?.(area); } });
     const refine = choices => densify(choices,{ mod:context.mod, work, signal, progress });
-    return await reviewBatch(all,{ refine, ...opts });
+    const result = await reviewBatch(all,{ refine, ...opts });
+    const missed = files.length - used;
+    return missed ? { ...result, message:result.message + '。' + missed + ' 檔找不到遊戲畫面，已跳過' } : result;
   } finally { await fs.rm(work,{ recursive:true, force:true }).catch(() => {}); }
 }
 

@@ -81,12 +81,12 @@ test('複核不合格不補低分，依排序試下一位，直播只核對一�
   assert.deepEqual(await verifyFinalists(candidates(),true,[],check),[]);
   assert.deepEqual(called,[0]);
 });
-test('直播自動精華只有同意當次賽評才排入，原先手動指令不受影響', async()=>{
+test('雲端送來的自動精華直接排入，解除管理員資格就只存原檔', async()=>{
   const cloud={ws:{},isConnected:()=>true};
   const calls=[];
-  for(const dynamic of [false,true]){
+  for(const admin of [false,true]){
     const save=manualReplay({cloud,obs:{saveReplay:async()=>({ok:true,path:'local'})},wait:async()=>{},
-      enabled:()=>true,dynamic:()=>dynamic,enqueue:(f,ctx)=>calls.push(ctx)});
+      enabled:()=>admin,enqueue:(f,ctx)=>calls.push(ctx)});
     await save({shorts:{version:2,source:'auto'}});
   }
   assert.equal(calls.length,1);

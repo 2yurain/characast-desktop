@@ -1,6 +1,8 @@
 'use strict';
 
+const fs = require('node:fs/promises');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { mediaTools, renderShort, localFile } = require('./shortMedia');
 const { createShortQueue, manualReplay } = require('./shortQueue');
 
@@ -8,47 +10,76 @@ const { castRequest } = require('./castRequest');
 const { castBatch } = require('./castBatch');
 const { gameRect } = require('./castTimeline');
 
-function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings }) {
+// 使用者只決定兩件事：要不要自己剪（雲端設定，後台和這裡是同一個開關）、用一般還是精緻。
+// 一般 = 只在本機剪成直式，保留原音，不送任何畫面。
+// 精緻 = 小夏挑片、寫賽評、配音，要送遊戲畫面的截圖。同意綁在這次配對，換帳號要重新問。
+function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings, render: work = { castBatch, renderShort } }) {
   let session, modules = [], tools = false, toolCheck;
-  let supported = false, consent = null;
+  let supported = false, auto = null, found = null, revision = 0;
   const history = [];
-  const enabled = () => settings.get('shortsEnabled') !== false;
-  const options = context => ({ castOptions: context?.source === 'file' ? null : consent, focus: settings.get('shortsFocus') !== false, voice: settings.get('shortsVoice') !== false });
+  const pairing = () => createHash('sha256').update(String(settings.get('desktopToken') || '')).digest('hex').slice(0, 24);
+  const consented = () => !!settings.get('desktopToken') && settings.get('shortsConsent') === pairing();
+  const fine = () => settings.get('shortsStyle') === 'fine' && consented();
+  const manualBox = () => { try { const box = settings.get('shortsBox'); gameRect(box, { width:1920,height:1080 }); return box; } catch { return null; } };
+  const options = context => ({ fine: context?.source === 'batch' || (context?.source !== 'file' && fine()), revision,
+    focus: settings.get('shortsFocus') !== false, voice: settings.get('shortsVoice') !== false });
   const allowed = socket => !!socket && socket === session && cloud.ws === socket && cloud.isConnected();
   const directory = path.join(app.getPath('videos'), 'CharaCast Shorts');
   function notify(state) {
     const win = window();
-    if (win && !win.isDestroyed()) win.webContents.send('shorts:state',
-      allowed(session) ? { ...state, tools, supported, enabled: enabled(), ...options() } : null);
+    if (!win || win.isDestroyed()) return;
+    const { voice, focus } = options();
+    win.webContents.send('shorts:state', allowed(session) ? { ...state, tools, supported, auto, voice, focus,
+      style: fine() ? 'fine' : 'basic', consented: consented(), box: manualBox(), found } : null);
   }
-  const dynamic = () => !!consent && supported && allowed(session) && tools && enabled();
+  const dynamic = () => supported && allowed(session) && tools && fine();
+  const moduleFor = code => modules.find(m => m.code === code) || null;
+
+  // 一般：原音、本機讀值，不加小夏的台詞。直播時真的講過的話仍會上字幕。
+  const basic = args => work.renderShort({ ...args, voice:false, box: manualBox(), context:{ ...args.context, caster:false } });
   async function render(args) {
-    const cfg = args.castOptions;
-    if (!cfg) return renderShort(args);
-    const automatic = args.context.source !== 'batch';
-    const active = () => allowed(args.socket) && supported && consent === cfg && (!automatic || enabled());
-    return castBatch({ ...args, ...cfg, files:args.context.files || [args.file], automatic, history:automatic ? history : [],
-      request:castRequest(cloud,active,args.signal) });
+    const batch = args.context.source === 'batch';
+    // 沒開播時雲端不知道在玩什麼。只有一款支援的遊戲就先當成它，認不出計分板也不會硬套。
+    const context = { ...args.context, mod: args.context.mod || (args.context.source === 'file' ? null : modules.length === 1 ? modules[0] : null) };
+    if (!args.fine || !supported) {
+      if (batch) throw Error('要先打開 AI 視覺才能挑精華');
+      return basic({ ...args, context });
+    }
+    const active = () => allowed(args.socket) && supported && consented() && args.revision === revision;
+    try {
+      return await work.castBatch({ ...args, context, box: manualBox(), pictures:true, files: context.files || [args.file],
+        automatic: !batch, history: batch ? [] : history, onFound: area => { found = area; },
+        request: castRequest(cloud, active, args.signal) });
+    } catch (e) {
+      if (e.code !== 'NO_GAME' || batch) throw e;
+      const result = await basic({ ...args, context });
+      return { ...result, message:'找不到遊戲畫面，這支先用一般方式剪好了' };
+    }
   }
   const queue = createShortQueue({ render, directory, allowed, notify, options });
   function reset() {
     session = null;
     modules = [];
     supported = false;
-    consent = null;
+    auto = null;
     history.length = 0;
     queue.clear();
   }
   cloud.on('status', () => { if (session && !allowed(session)) reset(); });
   cloud.on('message', msg => {
+    if (msg.type === 'shorts.auto' && allowed(session)) {
+      if (typeof msg.on === 'boolean') auto = msg.on;
+      return notify(queue.status());
+    }
     if (msg.type !== 'perception.config') return;
     if (!msg.shortsAdmin || !msg.spectatorAdmin) {
       if (session) reset();
       return;
     }
-    if (session && (session !== cloud.ws || (supported && !msg.castSupported))) reset();
+    if (session && session !== cloud.ws) reset();
     session = cloud.ws;
     supported = msg.castSupported === true;
+    auto = typeof msg.autoClip === 'boolean' ? msg.autoClip : null;
     modules = msg.spectatorModules || [];
     notify(queue.status());
     if (!toolCheck) {
@@ -56,54 +87,71 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
         .finally(() => { notify(queue.status()); });
     }
   });
-  const save = manualReplay({ cloud, obs, dynamic, enabled: socket => allowed(socket) && enabled(), enqueue: queue.enqueue });
-  const moduleFor = code => modules.find(m => m.code === code) || null;
+  const save = manualReplay({ cloud, obs, enabled: allowed, enqueue: queue.enqueue });
   const fromSpectator = e => {
-    if (e.kind === 'clip' && e.status === 'saved' && enabled() && allowed(session)) {
+    if (e.kind === 'clip' && e.status === 'saved' && allowed(session)) {
       queue.enqueue(e.path, { version: 1, source: 'watch', mod: moduleFor(e.code) }, session);
     }
   };
+  // 收回同意或換方式時，正在送審的那支立刻停下來。
+  function withdraw() {
+    revision++;
+    history.length = 0;
+    if (queue.status().busy) queue.clear();
+  }
   ipcMain.handle('shorts:action', async (event, action, value) => {
     const win = window(), socket = session;
     if (!win || event.sender !== win.webContents || !allowed(socket)) return false;
-    const keys = { enabled: 'shortsEnabled', voice: 'shortsVoice', focus: 'shortsFocus' };
+    const keys = { voice: 'shortsVoice', focus: 'shortsFocus' };
     if (Object.hasOwn(keys, action) && typeof value === 'boolean') {
       settings.set(keys[action], value);
-      if (action === 'enabled' && !value && consent) queue.clear();
       notify(queue.status());
       return true;
     }
-    if (action === 'cast') {
-      if (value === false) {
-        consent = null;
-        history.length = 0;
-        queue.clear();
-        return true;
+    if (action === 'auto') return typeof value === 'boolean' && auto !== null && cloud.send({ type:'shorts.auto', on:value });
+    if (action === 'style') {
+      if (value === 'basic') { if (fine()) withdraw(); settings.set('shortsStyle', 'basic'); }
+      else if (value === 'fine' && consented() && supported) settings.set('shortsStyle', 'fine');
+      else return false;
+      notify(queue.status());
+      return true;
+    }
+    if (action === 'consent') {
+      if (value === true) settings.set('shortsConsent', pairing());
+      else if (value === false) { withdraw(); settings.delete('shortsConsent'); settings.set('shortsStyle', 'basic'); }
+      else return false;
+      notify(queue.status());
+      return true;
+    }
+    if (action === 'box') {
+      if (value === null) settings.delete('shortsBox');
+      else {
+        try { gameRect(value, { width:1920,height:1080 }); } catch { return false; }
+        settings.set('shortsBox', value);
       }
-      if (!supported || !tools || queue.status().busy || consent || typeof value?.pictures !== 'boolean') return false;
-      try { gameRect(value.box,{ width:1920,height:1080 }); } catch { return false; }
-      consent = { pictures:value.pictures, box:value.box };
       notify(queue.status());
       return true;
     }
+    if (action === 'look') return obs.isConnected() ? await obs.getScreenshot({ width:1920, quality:80 }) || false : false;
     if (action === 'cancel') { queue.clear(); return true; }
     if (action === 'show') {
       const file = queue.status().last?.file;
       if (file) shell.showItemInFolder(file);
-      else await shell.openPath(directory);
+      else { await fs.mkdir(directory, { recursive:true }).catch(() => {}); await shell.openPath(directory); }
       return true;
     }
-    const batch = action === 'batch', confirmed = consent;
-    if (batch ? !confirmed || !supported : action !== 'choose') return false;
-    const choice = await dialog.showOpenDialog(win, { title: batch ? '小夏賽評選片 · 最多 24 檔，共 30 分鐘' : '從重播片尾試剪 Shorts',
+    const batch = action === 'batch';
+    if (batch ? !consented() || !supported : action !== 'choose') return false;
+    const choice = await dialog.showOpenDialog(win, { title: batch ? '從重播挑精華 · 最多 24 檔，共 30 分鐘' : '剪影片的最後一段',
       properties: batch ? ['openFile','multiSelections'] : ['openFile'],
       filters: [{ name: '重播影片', extensions: ['mkv', 'mp4', 'mov', 'webm', 'm4v'] }] });
+    if (choice.canceled) return true;
     const file = choice.filePaths[0];
-    if (choice.canceled || !localFile(file) || !allowed(socket)) return false;
+    if (!localFile(file) || !allowed(socket)) return false;
     const cfg = await cloud.requestPerceptionConfig(8000);
     if (!allowed(socket) || !cfg?.shortsAdmin) return false;
     if (batch) {
-      if (!supported || consent !== confirmed || choice.filePaths.length > 24 || !choice.filePaths.every(f => localFile(f))) return false;
+      if (!supported || !consented() || choice.filePaths.length > 24 || !choice.filePaths.every(f => localFile(f))) return false;
       return queue.enqueue(file,{ version:1,mod:moduleFor(value),source:'batch',files:choice.filePaths },socket);
     }
     return queue.enqueue(file, { version: 1, mod: moduleFor(value), source: 'file' }, socket);

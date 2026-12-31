@@ -53,6 +53,23 @@ async function readShortFrames({ urls, mod, start, fps, scan, dense }) {
   return rows;
 }
 
+// 只在本機看影格，回傳遊戲佔整張畫面的百分比；抓不準回 null。
+async function locateShortGame({ urls }) {
+  const images = [], sheet = document.createElement('canvas');
+  const g = sheet.getContext('2d', { willReadFrequently: true });
+  for (const src of urls) {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    sheet.width = image.width;
+    sheet.height = image.height;
+    g.drawImage(image, 0, 0);
+    images.push(g.getImageData(0, 0, sheet.width, sheet.height));
+    image.src = '';
+  }
+  return gameLocate.locate(images, arenaVision);
+}
+
 async function drawShort({ host, game, labels, note, title, cue, dynamic }) {
   const logo = document.getElementById('logo');
   await logo.decode();
