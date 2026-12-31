@@ -654,6 +654,13 @@ function escapeHtml(s) {
 }
 
 window.characast.onLog(appendLog);
+$('log-copy')?.addEventListener('click', async () => {
+  const text = [...$('log-list').children].map(d => d.textContent).join('\n');
+  const msg = $('log-copy-msg');
+  try { await navigator.clipboard.writeText(text || '（目前沒有紀錄）'); msg.textContent = '已複製'; }
+  catch { msg.textContent = '複製失敗，請重試'; }
+  setTimeout(() => { msg.textContent = ''; }, 2500);
+});
 
 // ============== TTS 播音(Web Speech API)==============
 // renderer 直接寫進 log 面板(跟 main 來的 log 共用 appendLog),測試時看得到狀態

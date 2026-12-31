@@ -343,7 +343,7 @@ button.hint-link:hover { background: none; color: #ffbd99 }
 
 /* Log — 可折疊,預設收起(要看再展開),省版面 */
 .log-section { margin-top: 2px }
-.log-section > summary { cursor: pointer; list-style: none; color: var(--text-mute); font-size: 11px; letter-spacing: 1px; margin-bottom: 6px }
+.log-section > summary { cursor: pointer; list-style: none; color: var(--text); font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px }
 .log-section > summary::-webkit-details-marker { display: none }
 .log-section > summary::after { content: ' ▸'; }
 .log-section[open] > summary::after { content: ' ▾'; }

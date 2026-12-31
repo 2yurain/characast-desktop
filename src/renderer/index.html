@@ -407,6 +407,15 @@
           <button id="cloud-save">儲存</button>
         </div>
       </div>
+      <!-- 疑難排解:程式紀錄平常不用看,出問題時複製給客服 -->
+      <div class="howto">
+        <details class="log-section">
+          <summary><img class="ui-icon" src="../../assets/habit-icons/study-notes.webp" alt="">疑難排解</summary>
+          <p class="hint" style="margin:4px 0 8px">遇到問題時按「複製紀錄」，貼給 CharaCast 就能看出發生什麼事</p>
+          <div class="form-actions" style="margin:0 0 8px"><button type="button" id="log-copy" class="ghost">複製紀錄</button><span class="hint" id="log-copy-msg" role="status"></span></div>
+          <div id="log-list" class="log-list"></div>
+        </details>
+      </div>
     </div>
 
     <!-- Tab: 進階 -->
@@ -511,13 +520,6 @@
     </div>
     </div><!-- /tab-scroll -->
 
-    <div class="footer">
-    <!-- Log(可折疊,預設收起)-->
-    <details class="log-section">
-      <summary><img class="ui-icon" src="../../assets/habit-icons/study-notes.webp" alt="">即時紀錄</summary>
-      <div id="log-list" class="log-list"></div>
-    </details>
-    </div><!-- /footer -->
   </section>
 </div>
 
