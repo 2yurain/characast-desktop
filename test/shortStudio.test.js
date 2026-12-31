@@ -8,13 +8,13 @@ const tick = () => new Promise(r => setTimeout(r, 15));
 const arena = { code: 'aov', label: '傳說對決', profile: 'arena' };
 
 function setup({ castBatch, store = {} } = {}) {
-  const calls = [], states = [], sent = [];
+  const calls = [], states = [], sent = [], dialog = {};
   let invoke;
   const values = new Map(Object.entries({ desktopToken: 'token-for-this-pairing', ...store }));
   const cloud = Object.assign(new EventEmitter(), { ws: {}, isConnected: () => true, send: m => { sent.push(m); return true; } });
   const contents = { send: (_n, s) => states.push(s) };
   const studio = shortStudio({ app: { getPath: () => 'C:\\video', on() {} }, ipcMain: { handle: (_n, f) => { invoke = f; } },
-    shell: {}, dialog: {}, window: () => ({ isDestroyed: () => false, webContents: contents }), cloud,
+    shell: {}, dialog, window: () => ({ isDestroyed: () => false, webContents: contents }), cloud,
     obs: { isConnected: () => true, saveReplay: async () => ({ ok: true, path: 'C:\\r\\a.mp4' }) },
     settings: { get: k => values.get(k), set: (k, v) => values.set(k, v), delete: k => values.delete(k) },
     render: { renderShort: async a => { calls.push(['basic', a]); return { file: 'b.mp4' }; },
@@ -22,7 +22,7 @@ function setup({ castBatch, store = {} } = {}) {
   const config = extra => cloud.emit('message', { type: 'perception.config', shortsAdmin: true, spectatorAdmin: true, castSupported: true,
     autoClip: false, spectatorModules: [arena], ...extra });
   const clip = async mod => { studio.fromSpectator({ kind: 'clip', status: 'saved', path: 'C:\\r\\' + Math.random() + '.mp4', code: mod }); await tick(); };
-  return { studio, calls, states, sent, values, cloud, config, clip, act: (a, v) => invoke({ sender: contents }, a, v), last: () => states.at(-1) };
+  return { studio, dialog, calls, states, sent, values, cloud, config, clip, act: (a, v) => invoke({ sender: contents }, a, v), last: () => states.at(-1) };
 }
 
 test('預設一般：保留原音、不加賽評、不碰雲端選片', async () => {
@@ -95,6 +95,24 @@ test('精緻沒選上時改剪一般；剛剪過的、看別人台的不補', as
   await again.studio.save({ category: '雙殺', shorts: { version: 2, source: 'auto', mod: arena, lines: [] } });
   await tick();
   assert.deepEqual(again.calls.map(c => c[0]), ['fine']);
+});
+
+test('從重播挑精華會帶上一般剪法備用，自動剪不帶', async () => {
+  let picked;
+  const s = setup({ castBatch: async a => { picked = a; return a.plain ? a.plain('C:\\t\\best.mp4') : { output: [], repeated: true }; } });
+  s.config();
+  await s.act('consent', true);
+  await s.act('style', 'fine');
+  await s.clip('aov');
+  assert.equal(picked.plain, undefined);
+  s.dialog.showOpenDialog = async () => ({ canceled: false, filePaths: ['C:\\r\\long.mp4'] });
+  s.cloud.requestPerceptionConfig = async () => ({ shortsAdmin: true });
+  await s.act('batch', 'aov');
+  await tick();
+  assert.equal(picked.automatic, false);
+  assert.equal(s.calls.at(-1)[0], 'basic');
+  assert.equal(s.calls.at(-1)[1].file, 'C:\\t\\best.mp4');
+  assert.equal(s.calls.at(-1)[1].voice, false);
 });
 
 test('AI 視覺關著時精緻先退回一般；離線沒帶遊戲時用唯一支援的那款', async () => {

@@ -109,7 +109,7 @@ const shortsUI = (() => {
     el('basic').setAttribute('aria-pressed', String(!fine));
     el('fine').setAttribute('aria-pressed', String(fine));
     el('style-hint').textContent = !fine ? '直接剪成直式，保留你的聲音'
-      : !supported ? '要先打開上面的「AI 視覺」，現在會用一般方式剪' : '小夏挑片、上字幕、配音，不夠精彩只留原檔';
+      : !supported ? '要先打開上面的「AI 視覺」，現在會用一般方式剪' : '小夏挑片、上字幕、配音，不夠精彩就改用一般剪法';
     el('ask').hidden = !wanted;
     el('voice').checked = state.voice;
     el('focus').checked = state.focus;
