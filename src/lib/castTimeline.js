@@ -1,5 +1,6 @@
 'use strict';
 
+const { movement, nominations } = require('./castMotion');
 const { signals, strength } = require('./castSignals');
 
 // 畫面範圍是當次 OBS 版面的百分比。分析、送審與成片都使用相同裁切。
@@ -42,8 +43,10 @@ function windows({ file, rows, duration, mod, crop }) {
     if (rows.slice(Math.max(0,i-7),i+7).some(r => r.blank)) continue;
     const changes = facts.filter(f => f.t >= t-4 && f.t <= t+1);
     const energy = strength(near,changes,t);
+    const motion = movement(near,facts.filter(f=>f.t>=t-5 && f.t<=t+3));
     if (!energy) continue;
-    if (changes.length && !changes.some(f=>f.t===t) && i>5 && i<rows.length-4) continue;
+    const offBeat = changes.length && !changes.some(f=>f.t===t) && i>5 && i<rows.length-4;
+    if (offBeat && !motion) continue;
     const stats = ['K','D','A'];
     const hasStats = changes.some(f=>stats.includes(f.key));
     const read = r=>stats.map(k=>r?.values?.[k]);
@@ -52,20 +55,14 @@ function windows({ file, rows, duration, mod, crop }) {
     const last = hasStats && near.findLast(r=>r.t>=changes.at(-1).t && valid(r));
     const tally = first && last && stats.every((k,j)=>read(first)[j]+changes.filter(f=>f.key===k)
       .reduce((n,f)=>n+f.to-f.from,0)===read(last)[j]) ? [read(first),read(last)] : null;
-    list.push({ file, duration, crop, t, energy, tally, facts: changes.map(f => ({ ...f, t: f.t-t })),
+    list.push({ file, duration, crop, t, energy, movement:motion, offBeat:!!offBeat, tally, facts: changes.map(f => ({ ...f, t: f.t-t })),
       series: near.map(r => r.print), images: [0,2,4,5,6,8].map(n => near[n].image) });
   }
   return list;
 }
 
-function shortlist(all, limit, history = []) {
-  const list = [];
-  for (const c of [...all].sort((a,b) => b.energy - a.energy)) {
-    if ([...history,...list].some(w => duplicate(w,c))) continue;
-    list.push(c);
-    if (list.length >= limit) break;
-  }
-  return list.sort((a,b) => a.file.localeCompare(b.file) || a.t-b.t);
+function shortlist(all, limit, history = [], pictures = true) {
+  return nominations(all, limit, history, duplicate, pictures);
 }
 
 // 賽評已完成才開始選片。不足門檻就不補片，優先留下不同的故事。
@@ -93,7 +90,7 @@ function rankCasts(candidates, limit = 3, history = []) {
 
 function castPlan(c, mod, host) {
   const { review, t } = c;
-  const peak = t + (c.facts?.at(-1)?.t ?? review.offset);
+  const peak = t + (review.basis === 'motion' ? review.offset : c.facts?.at(-1)?.t ?? review.offset);
   const start = Math.max(0, Math.min(peak - 5.4, t-5)), stop = Math.min(c.duration,Math.max(peak+3.3,t+3.25));
   const spans = [{ start, stop, at:0, rate:1, length:stop-start }];
   const back = Math.max(start,peak-2.2), tail = Math.min(stop,peak+1.5);

@@ -54,7 +54,7 @@ async function castBatch(opts) {
 async function reviewBatch(all,{ files, context, dir, progress = () => {}, signal, voice, focus, pictures, request,
   history = [], automatic = false, inspect = () => {} }) {
   const batch = randomUUID();
-  const choices = shortlist(all.filter(c => pictures || c.facts.length),automatic ? 2 : 12,history);
+  const choices = shortlist(all.filter(c => pictures || c.facts.length),automatic ? 2 : 12,history,pictures);
   if (!pictures && !choices.length) {
     return { output:[],message:'沒有穩定的數值變化，未送審。請確認遊戲模組和範圍，或另外同意傳送縮圖。' };
   }
@@ -75,7 +75,8 @@ async function reviewBatch(all,{ files, context, dir, progress = () => {}, signa
       }
     }
     const action = ticket ? 'check' : 'review';
-    const response = await request({ action, ticket,batch,pictures,images,delivery:true,tally:c.tally || undefined,facts:c.facts.slice(0,10),code:context.mod?.code || '' });
+    const response = await request({ action, ticket,batch,pictures,images,delivery:true,
+      scene:pictures && c.movement>0,tally:c.tally || undefined,facts:c.facts.slice(0,10),code:context.mod?.code || '' });
     c.review = response.review;
     inspect({ action,file:c.file,t:c.t,energy:c.energy,facts:c.facts,review:c.review });
   }
