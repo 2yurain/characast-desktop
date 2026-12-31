@@ -1,5 +1,5 @@
 // 觀戰各自建立追蹤器，不沿用正式的選角、OCR 快取或戰績。
-async function createSpectatorReader(mod) {
+async function createSpectatorReader(mod, replay = false) {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const track = arenaVision.createTracker();
@@ -10,10 +10,13 @@ async function createSpectatorReader(mod) {
     const w = frame.videoWidth || frame.naturalWidth || frame.width;
     const h = frame.videoHeight || frame.naturalHeight || frame.height;
     if (!w || !h) return { values: {} };
-    const scale = Math.min(1920 / w, 1080 / h);
-    canvas.width = Math.round(w * scale);
-    canvas.height = Math.round(h * scale);
-    ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+    // 重播可能已裁到遊戲邊界，預留讀值器搜尋 HUD 所需的邊距。不會傳出補邊的影像。
+    const pad = replay && !reader ? 96 : 0;
+    const scale = pad ? Math.min(1, 1920 / w, 1080 / h) : Math.min(1920 / w, 1080 / h);
+    const width = Math.round(w * scale), height = Math.round(h * scale);
+    canvas.width = width + pad*2;
+    canvas.height = height + pad*2;
+    ctx.drawImage(frame, pad, pad, width, height);
     const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
     if (reader) {
       const mismatch = Math.abs(w / h / mod.vision.aspect - 1) > .02;
@@ -28,6 +31,15 @@ async function createSpectatorReader(mod) {
     const panel = arenaGold.inspect(image);
     if (panel?.confidence >= .70) return { values: {}, gold: panel.pair };
     const result = arenaVision.inspect(image);
+    if (replay) {
+      const v = result?.values || {};
+      const complete = [v.K,v.D,v.A].every(Number.isInteger);
+      const possible = (v['人頭-我'] == null || v.K+v.A <= v['人頭-我']) &&
+        (v['人頭-敵'] == null || v.D <= v['人頭-敵']);
+      const rect = { x:pad/canvas.width, y:pad/canvas.height, w:width/canvas.width, h:height/canvas.height };
+      return { values:complete && possible ? v : {}, board:!!result, event:replayBanner.inspect(image,rect),
+        hp:result ? arenaVision.inspectPlayerHealth(image,rect) : null };
+    }
     const values = track(result && perceptionCore.readScoreboard(result.values), Date.now());
     return { values: values || {}, event: result && replayBanner.inspect(image, result.rect) };
   };

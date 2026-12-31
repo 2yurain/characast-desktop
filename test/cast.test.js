@@ -8,6 +8,27 @@ const { manualReplay } = require('../src/lib/shortQueue');
 
 const mod = { label:'賽車', vision:{ zones:[{label:'順位'}] } };
 const rows = Array.from({length:20},(_,i)=>({ t:i+.5, values:{ 順位:i < 9 ? 2 : 1 }, motion:.12,flash:.03,print:[i*3] }));
+test('累計欄位須有實讀前後值，短暫漏字可接續，倒退或換局不推測',()=>{
+  const game={vision:{zones:['K','D','A'].map(label=>({label}))}};
+  const source=nums=>nums.map((n,t)=>({...rows[t],values:n==null?{}:{K:n,D:1,A:0}}));
+  const data=source([0,0,0,0,0,0,2,2,2,2,3,3,3,3,3,3,3,3]);
+  const picks=shortlist(windows({rows:data,file:'race',duration:18,mod:game}),1);
+  assert.deepEqual(picks[0].tally,[[0,1,0],[3,1,0]]);
+  assert.deepEqual(picks[0].facts.map(x=>x.to),[2,3]);
+  const candidate={...picks[0],review:{offset:2,title:'評語',lines:['第一','第二','第三']}};
+  const plan=castPlan(candidate,game);
+  assert.equal(plan.beats[1].at+plan.spans[0].start,10.5);
+  assert.deepEqual([...new Set(plan.cues.filter(x=>!x.replay).map(x=>x.jump))],['KDA  010','KDA  210','KDA  310']);
+  assert.equal(signals(source([0,0,null,null,0,1,1]),game).length,1);
+  for(const nums of [[0,0,4,0,0],[5,5,0,0],[1,1,null,null,null,null,2,2],[0,0,9,9]]) {
+    assert.deepEqual(signals(source(nums),game),[]);
+  }
+});
+test('同一個梗換語氣詞或標點不佔掉第二個名額',()=>{
+  const choices=[0,1].map(n=>({file:'x',t:n*20,energy:2,review:{score:8,kind:'funny',title:'標題'+n,
+    lines:['起'+n,'結果'+n,(n?'欸，':'')+'你剛剛不是說要走了嗎？']}}));
+  assert.equal(rankCasts(choices).length,1);
+});
 test('自訂模組依穩定變化提名，單幀雜訊、黑邊與重疊回放不重複送審',()=>{
   assert.deepEqual(signals(rows,mod),[{t:9.5,key:'順位',from:2,to:1}]);
   assert.deepEqual(signals(rows.slice(7,10),mod),[]);

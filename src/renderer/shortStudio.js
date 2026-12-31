@@ -2,7 +2,7 @@
 
 // 讀取器與觀戰共用，輸入只限這一份重播在工作目錄內取出的影格。
 async function readShortFrames({ urls, mod, start, fps, scan }) {
-  const read = mod?.vision || mod?.profile === 'arena' ? await createSpectatorReader(mod) : () => ({ values: {} });
+  const read = mod?.vision || mod?.profile === 'arena' ? await createSpectatorReader(mod,scan) : () => ({ values: {} });
   const thumb = document.createElement('canvas');
   thumb.width = 24;
   thumb.height = 14;
@@ -13,7 +13,7 @@ async function readShortFrames({ urls, mod, start, fps, scan }) {
     const image = new Image();
     image.src = src;
     await image.decode();
-    const { values, event } = read(image);
+    const { values, event, hp, board, gold } = read(image);
     const row = { t: start + (i + .5) / fps, values };
     if (scan) {
       // 大幅位移與中心色彩突變只用於提名，不能據此宣告戰果。
@@ -32,7 +32,7 @@ async function readShortFrames({ urls, mod, start, fps, scan }) {
         if (change > 35 && (px[j] > 152 || l > 155)) flash++;
         print.push(l);
       }
-      Object.assign(row, { print, blank:dark>125 || edge>60, motion:moved/140, flash:flash/140, event:!!event });
+      Object.assign(row, { print, blank:dark>125 || edge>60, motion:moved/140, flash:flash/140, event, hp, board, panel:!!gold });
       prev = print;
     }
     rows.push(row);
@@ -93,7 +93,15 @@ async function drawShort({ host, game, labels, note, title, cue, dynamic }) {
     while (chars.length) {
       let len = Math.min(limit, chars.length);
       if (len < chars.length) {
-        for (let j = len; j > 4; j--) if ('，、。？！…'.includes(chars[j - 1])) { len = j; break; }
+        // 優先在語句之間換行，避免把一兩個字擠到下一行。
+        const max = Math.min(len, chars.length - 3);
+        const pause = chars.slice(0, max).findLastIndex(c => '，、。？！…'.includes(c));
+        if (pause >= 4) len = pause + 1;
+        else if (chars.length <= limit + 3) {
+          const mid = Math.ceil(chars.length / 2);
+          const clause = chars.findIndex((c, i) => i >= mid - 1 && i <= mid + 1 && '他她你我就又卻再但還'.includes(c));
+          len = clause < 0 ? mid : clause;
+        }
         while (chars[len] && '，、。？！…'.includes(chars[len])) len++;
       }
       rows.push(chars.splice(0, len).join(''));
