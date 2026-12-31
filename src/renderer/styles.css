@@ -369,5 +369,8 @@ details.note[open] > summary::before { content: '▾ '; }
 details.note[open] > summary { color: var(--text-dim, #aaa) }
 
 /* 方案還不能用的開關 */
-.plan-tag { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:999px; border:1px solid currentColor; font-size:12px; opacity:.75 }
-.plan-tag[hidden] { display:none }
+/* 鎖住的區塊只留標題，標題旁一句淡色說明；上方快速按鈕直接不顯示 */
+[data-plan].plan-locked > :not(.howto-title) { display:none !important }
+[data-plan].plan-locked > .howto-title { margin-bottom:0 !important; opacity:.7 }
+.plan-tag { margin-left:8px; font-size:12px; font-weight:400; color:var(--text-mute) }
+.plan-tag[hidden], .quick-toggle[hidden] { display:none }

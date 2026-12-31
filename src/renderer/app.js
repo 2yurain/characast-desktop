@@ -107,31 +107,27 @@ function drawControls(view) {
   sb.querySelector('small').hidden = hotkeys.stage === false;
   $('lc-msg').textContent = failed ? '沒有切換成功，請再按一次' : '';
 }
-// 方案還不能用的開關：顯示但鎖住，旁邊標「需要升級才能使用」。清單來自雲端，這裡只對應功能和按鈕。
-const PLAN_LOCKS = [
-  { feature: 'overlayPlus', ids: ['reso-enabled', 'qt-reso', 'np-enabled'], off: () => { if ($('reso-enabled')?.checked) setResoEnabled(false); } },
-  { feature: 'memory', ids: ['singcoach-btn', 'coach-send'] },
-];
+// 方案還不能用的功能：上方快速按鈕直接藏起來，分頁裡只留標題和一句升級說明。
+// 哪些功能要升級由雲端 plan.state 告知，這裡只對應功能和畫面上的區塊（data-plan）。
+const PLAN_QUICK = { overlayPlus: ['qt-reso'], memory: ['qt-coachrec'] };
 function applyPlanLocks(locked) {
   if (!locked) return;
   globalThis._planLocked = locked;
-  for (const { feature, ids, off } of PLAN_LOCKS) {
-    const need = locked[feature];
-    if (need) off?.();
-    for (const id of ids) {
-      const el = $(id);
-      if (!el) continue;
-      el.disabled = Boolean(need);
-      el.title = need ? '需要升級 ' + (need === 'home' ? 'Home' : 'Pro') + ' 才能使用' : '';
-      const host = el.closest('label') || el;
-      let tag = host.nextElementSibling?.classList.contains('plan-tag') ? host.nextElementSibling : null;
-      if (need && !tag && id !== 'qt-reso' && id !== 'coach-send') {
-        tag = document.createElement('span');
-        tag.className = 'plan-tag';
-        host.after(tag);
-      }
-      if (tag) { tag.hidden = !need; tag.textContent = '需要升級才能使用'; }
+  if (locked.overlayPlus && $('reso-enabled')?.checked) setResoEnabled(false);
+  for (const [feature, ids] of Object.entries(PLAN_QUICK)) {
+    for (const id of ids) { const b = $(id); if (b) b.hidden = Boolean(locked[feature]); }
+  }
+  for (const box of document.querySelectorAll('[data-plan]')) {
+    const need = locked[box.dataset.plan];
+    box.classList.toggle('plan-locked', Boolean(need));
+    for (const el of box.querySelectorAll('input,button,select,textarea')) {
+      if (need && !el.disabled) { el.disabled = true; el.dataset.planDisabled = '1'; }
+      else if (!need && el.dataset.planDisabled) { el.disabled = false; delete el.dataset.planDisabled; }
     }
+    const title = box.querySelector('.howto-title');
+    let tag = title?.querySelector('.plan-tag');
+    if (need && title && !tag) { tag = document.createElement('span'); tag.className = 'plan-tag'; title.append(tag); }
+    if (tag) { tag.hidden = !need; tag.textContent = `升級 ${need === 'home' ? 'Home' : 'Pro'} 後才能使用`; }
   }
 }
 for (const key of ['ai', 'voice', 'stage']) $('lc-' + key).onclick = () => window.characast.toggleControl(key);
@@ -1261,6 +1257,7 @@ function paintQuick(btnId, on) {
 }
 // 歌聲共鳴:開關單一入口(分頁勾選 + 快速開關都走這)
 function setResoEnabled(on) {
+  if (on && globalThis._planLocked?.overlayPlus) on = false;
   if ($('reso-enabled')) $('reso-enabled').checked = on;
   paintQuick('qt-reso', on);
   persistReso();
