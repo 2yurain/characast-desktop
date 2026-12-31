@@ -107,9 +107,36 @@ function drawControls(view) {
   sb.querySelector('small').hidden = hotkeys.stage === false;
   $('lc-msg').textContent = failed ? '沒有切換成功，請再按一次' : '';
 }
+// 方案還不能用的開關：顯示但鎖住，旁邊標「需要升級才能使用」。清單來自雲端，這裡只對應功能和按鈕。
+const PLAN_LOCKS = [
+  { feature: 'overlayPlus', ids: ['reso-enabled', 'qt-reso', 'np-enabled'], off: () => { if ($('reso-enabled')?.checked) setResoEnabled(false); } },
+  { feature: 'memory', ids: ['singcoach-btn', 'coach-send'] },
+];
+function applyPlanLocks(locked) {
+  if (!locked) return;
+  globalThis._planLocked = locked;
+  for (const { feature, ids, off } of PLAN_LOCKS) {
+    const need = locked[feature];
+    if (need) off?.();
+    for (const id of ids) {
+      const el = $(id);
+      if (!el) continue;
+      el.disabled = Boolean(need);
+      el.title = need ? '需要升級 ' + (need === 'home' ? 'Home' : 'Pro') + ' 才能使用' : '';
+      const host = el.closest('label') || el;
+      let tag = host.nextElementSibling?.classList.contains('plan-tag') ? host.nextElementSibling : null;
+      if (need && !tag && id !== 'qt-reso' && id !== 'coach-send') {
+        tag = document.createElement('span');
+        tag.className = 'plan-tag';
+        host.after(tag);
+      }
+      if (tag) { tag.hidden = !need; tag.textContent = '需要升級才能使用'; }
+    }
+  }
+}
 for (const key of ['ai', 'voice', 'stage']) $('lc-' + key).onclick = () => window.characast.toggleControl(key);
-window.characast.onControls?.(drawControls);
-window.characast.getControls?.().then(drawControls);
+window.characast.onControls?.(view => { drawControls(view); applyPlanLocks(view?.locked); });
+window.characast.getControls?.().then(view => { drawControls(view); applyPlanLocks(view?.locked); });
 
 // ============== View 切換 ==============
 function showPairingIfNeeded(status) {
@@ -194,7 +221,7 @@ async function refreshStatusCards(s) {
     $('np-status').textContent = !np.supported ? '此平台不支援播放器偵測，可使用後台手動設定或點唱清單。'
       : !np.enabled ? '未啟用，目前使用手動歌名或點唱清單'
       : np.current ? `${s.cloud.authed ? '已送出歌名' : '等待雲端連線'}：${np.current}` : '偵測中 · 等待 PotPlayer / VLC 開啟歌曲';
-    $('np-enabled').disabled = !np.supported;
+    $('np-enabled').disabled = !np.supported || Boolean(globalThis._planLocked?.overlayPlus);
   }
   // Cloud
   if (s.cloud.authed) setPill($('cloud-pill'), 'connected', '已連線');

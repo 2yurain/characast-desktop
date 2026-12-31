@@ -367,3 +367,7 @@ details.note > summary::-webkit-details-marker { display: none }
 details.note > summary::before { content: '▸ '; }
 details.note[open] > summary::before { content: '▾ '; }
 details.note[open] > summary { color: var(--text-dim, #aaa) }
+
+/* 方案還不能用的開關 */
+.plan-tag { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:999px; border:1px solid currentColor; font-size:12px; opacity:.75 }
+.plan-tag[hidden] { display:none }

@@ -19,6 +19,7 @@ class LiveControls extends EventEmitter {
     this.pending = null;    // 正在等雲端確認的那個開關
     this.failed = false;
     this._timer = null;
+    this.locked = null;     // 方案還不能用的功能 { feature: 'home'|'pro' };null = 雲端沒說,不鎖
     cloud.on('authed', () => cloud.send({ type: 'controls.request' }));
     cloud.on('status', (s) => { if (!s.authed && this.state) this._settle(null, false); });
     cloud.on('message', (msg) => {
@@ -26,10 +27,15 @@ class LiveControls extends EventEmitter {
         const stage = msg.stage === 'front' || msg.stage === 'back' ? msg.stage : null;
         this._settle({ ai: msg.ai === true, voice: msg.voice === true, voiceMode: String(msg.voiceMode || 'off'), stage }, false);
       } else if (msg.type === 'controls.failed' && this.pending) this._settle(this.state, true);
+      else if (msg.type === 'plan.state' && msg.locked && typeof msg.locked === 'object' && !Array.isArray(msg.locked)) {
+        this.locked = Object.fromEntries(Object.entries(msg.locked)
+          .filter(([k, v]) => /^[a-zA-Z]{1,40}$/.test(k) && (v === 'home' || v === 'pro')));
+        this.emit('change', this.view());
+      }
     });
   }
 
-  view() { return { state: this.state, pending: this.pending, failed: this.failed }; }
+  view() { return { state: this.state, pending: this.pending, failed: this.failed, locked: this.locked }; }
 
   toggle(key) {
     if (!KEYS.includes(key) || !this.state || this.pending) return false;

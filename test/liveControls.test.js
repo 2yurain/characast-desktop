@@ -41,7 +41,7 @@ test('雲端說失敗就維持原狀，並標示沒切成功', () => {
   state();
   controls.toggle('ai');
   cloud.emit('message', { type: 'controls.failed' });
-  assert.deepEqual(controls.view(), { state: { ai: true, voice: true, voiceMode: 'avatar', stage: null }, pending: null, failed: true });
+  assert.deepEqual(controls.view(), { state: { ai: true, voice: true, voiceMode: 'avatar', stage: null }, pending: null, failed: true, locked: null });
 });
 
 test('6 秒沒回應就解除等待，再問一次實際狀態', t => {
@@ -77,4 +77,17 @@ test('台前 / 台後:依雲端狀態送出相反的模式;舊版雲端沒給模
   assert.deepEqual(cloud.sent.at(-1), { type: 'controls.set', stage: 'back' });
   state({ stage: 'sideways' });
   assert.equal(controls.view().state.stage, null);
+});
+
+test('雲端告知方案還不能用的功能，格式不對的項目丟掉，沒說就不鎖', () => {
+  const { cloud, controls } = setup();
+  assert.equal(controls.view().locked, null);
+  let seen;
+  controls.on('change', v => { seen = v; });
+  cloud.emit('message', { type: 'plan.state', locked: { overlayPlus: 'pro', songRequest: 'home', bad: 'studio', 'x y': 'pro' } });
+  assert.deepEqual(seen.locked, { overlayPlus: 'pro', songRequest: 'home' });
+  cloud.emit('message', { type: 'plan.state', locked: [] });
+  assert.deepEqual(controls.view().locked, { overlayPlus: 'pro', songRequest: 'home' });
+  cloud.emit('message', { type: 'plan.state', locked: {} });
+  assert.deepEqual(controls.view().locked, {});
 });
