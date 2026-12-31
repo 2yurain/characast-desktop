@@ -18,7 +18,7 @@ async function readShortFrames({ urls, mod, start, fps, scan, dense }) {
     const image = new Image();
     image.src = src;
     await image.decode();
-    const { values, event, hp, board, gold, bar } = read(image);
+    const { values, event, hp, board, practice, gold, bar } = read(image);
     const row = { t: start + (i + .5) / fps, values };
     if (scan) {
       // 大幅位移與中心色彩突變只用於提名，不能據此宣告戰果。
@@ -37,7 +37,7 @@ async function readShortFrames({ urls, mod, start, fps, scan, dense }) {
         if (change > 35 && (px[j] > 152 || l > 155)) flash++;
         print.push(l);
       }
-      Object.assign(row, { print, blank:dark>125 || edge>60, motion:moved/140, flash:flash/140, event, hp, board, panel:!!gold });
+      Object.assign(row, { print, blank:dark>125 || edge>60, motion:moved/140, flash:flash/140, event, hp, board, practice, panel:!!gold });
       if (bar) row.bar = { hp:bar.hp, x:bar.x, y:bar.y };
       if (dense) {
         fineCtx.drawImage(image, 0, 0, 32, 18);

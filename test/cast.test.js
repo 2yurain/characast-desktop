@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { castRequest } = require('../src/lib/castRequest');
-const { verifyFinalists } = require('../src/lib/castBatch');
+const { verifyFinalists, inPractice, reviewBatch } = require('../src/lib/castBatch');
 const { gameRect, windows, signals, rankCasts, castPlan, shortlist } = require('../src/lib/castTimeline');
 const { manualReplay } = require('../src/lib/shortQueue');
 
@@ -23,6 +23,18 @@ test('累計欄位須有實讀前後值，短暫漏字可接續，倒退或換�
   for(const nums of [[0,0,4,0,0],[5,5,0,0],[1,1,null,null,null,null,2,2],[0,0,9,9]]) {
     assert.deepEqual(signals(source(nums),game),[]);
   }
+});
+test('整批挑精華略過訓練場前後的片段',()=>{
+  const rows=[0,1,2,20].map(t=>({t,board:true,practice:t<3}));
+  rows.push({t:9,board:false,practice:false});
+  assert.equal(inPractice(rows,9),true);
+  assert.equal(inPractice(rows,18),false);
+  assert.equal(inPractice([],5),false);
+});
+test('沒入選時分得出是剛剪過還是沒到標準',async()=>{
+  const run=history=>reviewBatch([],{files:['a'],pictures:true,automatic:true,history,context:{}});
+  assert.equal((await run([])).repeated,false);
+  assert.equal((await run([{file:'a',t:1,facts:[]}])).repeated,false);
 });
 test('同一個梗換語氣詞或標點不佔掉第二個名額',()=>{
   const choices=[0,1].map(n=>({file:'x',t:n*20,energy:2,review:{score:8,kind:'funny',title:'標題'+n,

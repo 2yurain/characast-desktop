@@ -3,6 +3,7 @@ async function createSpectatorReader(mod, replay = false) {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const track = arenaVision.createTracker();
+  const practice = arenaVision.createPracticeWatch();
   const reader = mod.vision ? await import('./hudReader.mjs') : null;
   const predict = reader?.trainDigits();
   const gold = perceptionCore.createGoldTracker();
@@ -40,9 +41,10 @@ async function createSpectatorReader(mod, replay = false) {
         (v['人頭-敵'] == null || v.D <= v['人頭-敵']);
       const rect = { x:pad/canvas.width, y:pad/canvas.height, w:width/canvas.width, h:height/canvas.height };
       const bar = result ? arenaVision.inspectPlayerBar(image,rect) : null;
-      return { values:complete && possible ? v : {}, board:!!result, event:replayBanner.inspect(image,rect),
+      return { values:complete && possible ? v : {}, board:!!result, practice:!!result?.practice, event:replayBanner.inspect(image,rect),
         hp:bar?.hp ?? null, bar };
     }
+    if (practice(result, Date.now())) return { values: {} };
     const values = track(result && perceptionCore.readScoreboard(result.values), Date.now());
     return { values: values || {}, event: result && replayBanner.inspect(image, result.rect) };
   };

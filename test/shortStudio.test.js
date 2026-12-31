@@ -73,6 +73,30 @@ test('精緻找不到遊戲畫面時改用一般，不會把整張畫面送出�
   assert.match(s.last().last.message, /額度用完/);
 });
 
+test('精緻沒選上時改剪一般；剛剪過的、看別人台的不補', async () => {
+  let result = { output: [], message: '入選 0 支' };
+  const s = setup({ castBatch: async () => result });
+  s.config();
+  await s.act('consent', true);
+  await s.act('style', 'fine');
+  await s.clip('aov');
+  assert.deepEqual(s.calls.map(c => c[0]), ['fine']);
+  const save = async () => { await s.studio.save({ category: '雙殺', shorts: { version: 2, source: 'auto', mod: arena, lines: [] } }); await tick(); };
+  await save();
+  assert.deepEqual(s.calls.map(c => c[0]), ['fine', 'fine', 'basic']);
+  assert.equal(s.calls.at(-1)[1].context.caster, false);
+  assert.match(s.last().last.message, /沒選上/);
+  assert.equal(s.last().last.file, 'b.mp4');
+  result = { ...result, repeated: true };
+  const again = setup({ castBatch: async () => result });
+  again.config();
+  await again.act('consent', true);
+  await again.act('style', 'fine');
+  await again.studio.save({ category: '雙殺', shorts: { version: 2, source: 'auto', mod: arena, lines: [] } });
+  await tick();
+  assert.deepEqual(again.calls.map(c => c[0]), ['fine']);
+});
+
 test('AI 視覺關著時精緻先退回一般；離線沒帶遊戲時用唯一支援的那款', async () => {
   const s = setup();
   s.config();

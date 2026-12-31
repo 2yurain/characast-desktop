@@ -1692,7 +1692,7 @@ function noteReaction() {
 }
 // t0 = 反應的時間點;等反應後那張存進來再送
 function triggerMoment(reason, speech, t0) {
-  if (!_momOn) return;
+  if (!_momOn || _practice) return;
   const now = Date.now();
   if (now - _momLastSent < MOMENT_COOLDOWN_MS) return;
   _momLastSent = now;
@@ -1878,6 +1878,7 @@ let _zoneState = {};
 // 框選 UI 暫存:正在拖的框 + 剛拖好待命名的 rect
 let _kfDrag = null, _pendingRect = null, _pickingScores = false, _pickedGame = '';
 let _arenaRegion = null, _arenaTracker = arenaVision.createTracker(), _arenaCanvas = null;
+let _practiceWatch = arenaVision.createPracticeWatch(), _practice = false;
 function learnedHud(game) {
   if (!moduleReady(game) || _activeModule?.vision?.version !== 1 || _visHud[game]?.manualScores) return null;
   return _activeModule.vision;
@@ -1912,6 +1913,7 @@ function resetHud() {
   _arenaRegion = null;
   _arenaCanvas = null;
   _arenaTracker = arenaVision.createTracker();
+  _practiceWatch = arenaVision.createPracticeWatch(); _practice = false;
   _arenaMomentTracker.reset();
   // 改校準或換遊戲時，不能把舊遊戲畫面混進下一個候選。
   if (_momOn) { _momEpoch++; clearTimeout(_momSendTimer); _momSendTimer = null; _momFrames = []; }
@@ -2074,7 +2076,7 @@ async function visTick() {
       } catch { /* 細分失敗就維持粗類型 */ }
     }
     if (revision !== _hudRevision || epoch !== _visEpoch || game !== effectiveGame() || hasScores()) return;
-    if (autoArena(game) && _arenaRegion && Date.now() - _arenaRegion.at < OCR_TICK_MS) zh = '對戰中';
+    if (autoArena(game) && _arenaRegion && Date.now() - _arenaRegion.at < OCR_TICK_MS) zh = _practice ? '在訓練場練習' : '對戰中';
     _visHot = hot.join('/');
     // 雲端的狀態兩分鐘後過期，穩定場景也每分鐘重新辨識並更新一次。
     if (zh !== _visLastLabel || refresh) {
@@ -2486,6 +2488,15 @@ function scanArena(frame, automatic) {
   if (result) _arenaRegion = { rect: result.rect, at: Date.now() };
   const board = result && perceptionCore.readScoreboard(result.values);
   const now = Date.now();
+  // 訓練場的擊殺不是戰況：不送戰績，角色不會接話，也不會自動剪。手動剪輯不受影響。
+  _practice = _practiceWatch(result, now);
+  if (_practice) {
+    _arenaTracker = arenaVision.createTracker();
+    _arenaMomentTracker.reset();
+    publishScores(null, true);
+    $('score-live').textContent = '訓練場，先不講戰況';
+    return;
+  }
   const confirmed = _arenaTracker(board, now);
   publishScores(confirmed, true);
   if (_gameplayMomentsReady && _momOn && _allowGameplayPictures && result && confirmed) {

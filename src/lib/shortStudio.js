@@ -47,9 +47,13 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
     }
     const active = () => allowed(args.socket) && supported && consented() && args.revision === revision;
     try {
-      return await work.castBatch({ ...args, context, box: manualBox(), pictures:true, files: context.files || [args.file],
+      const result = await work.castBatch({ ...args, context, box: manualBox(), pictures:true, files: context.files || [args.file],
         automatic: !batch, history: batch ? [] : history, onFound: area => { found = area; },
         request: castRequest(cloud, active, args.signal) });
+      // 使用者或雲端指定要剪的那支，精緻沒選上也要有成品。整批挑精華和看別人的台維持寧缺勿濫。
+      if (batch || result.file || result.repeated || context.source === 'watch' || !active()) return result;
+      const plain = await basic({ ...args, context });
+      return { ...plain, message:'精緻沒選上，這支用一般方式剪好了' };
     } catch (e) {
       if (e.code !== 'NO_GAME' || batch) throw e;
       const result = await basic({ ...args, context });

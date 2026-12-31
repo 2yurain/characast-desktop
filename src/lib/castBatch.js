@@ -110,16 +110,26 @@ async function scanFiles({ files, box, mod, work, progress, signal, onScan, onFo
   return proposals;
 }
 
+// 訓練場打人偶不算精彩時刻。只在挑整批重播時略過，單支是使用者或雲端指定的，照樣處理。
+// 計分板會被選單蓋住，所以看時間最近的那一張計分板。
+const inPractice = (rows, t) => rows.filter(r => r.board)
+  .reduce((best,r) => !best || Math.abs(r.t-t) < Math.abs(best.t-t) ? r : best, null)?.practice === true;
+
 async function castBatch(opts) {
-  const { files, context, signal, box, onFound, progress = () => {} } = opts;
+  const { files, context, signal, box, onFound, automatic, progress = () => {} } = opts;
+  const scans = new Map();
   let used = 0;
   const work = await fs.mkdtemp(path.join(os.tmpdir(),'characast-cast-'));
   try {
-    const all = await scanFiles({ files, box, mod:context.mod, work, progress, signal, onFound:area => { used++; onFound?.(area); } });
+    const found = await scanFiles({ files, box, mod:context.mod, work, progress, signal,
+      onScan:s => scans.set(s.file,s.rows), onFound:area => { used++; onFound?.(area); } });
+    const all = automatic ? found : found.filter(c => !inPractice(scans.get(c.file) || [],c.t));
     const refine = choices => densify(choices,{ mod:context.mod, work, signal, progress });
     const result = await reviewBatch(all,{ refine, ...opts });
-    const missed = files.length - used;
-    return missed ? { ...result, message:result.message + '。' + missed + ' 檔找不到遊戲畫面，已跳過' } : result;
+    const missed = files.length - used, notes = [];
+    if (missed) notes.push(missed + ' 檔找不到遊戲畫面，已跳過');
+    if (all.length < found.length) notes.push('訓練場的部分已跳過');
+    return { ...result, message:[result.message,...notes].join('。') };
   } finally { await fs.rm(work,{ recursive:true, force:true }).catch(() => {}); }
 }
 
@@ -190,10 +200,13 @@ async function reviewBatch(all,{ files, context, dir, progress = () => {}, signa
       if (history.length > 16) history.shift();
     }
   }
+  // 沒入選是因為同一波剛剪過，還是真的沒到標準，呼叫端要分得出來。
+  const repeated = !output.length && history.length > 0 && (rankCasts(completed,1,[]).length > 0
+    || shortlist(all.filter(c => pictures || c.facts.length),2,[],pictures).length > choices.length);
   const silent = voice && output.some(x => x.tracks < x.plan.beats.length);
   const message = '分析 ' + files.length + ' 檔，評估 ' + choices.length + ' 波，入選 ' + output.length + ' 支'
     + (silent ? '，部分語音無法合成，已保留字幕' : output.length ? '，僅存本機' : '，保留原檔');
-  return { file:output[0]?.file, message, output };
+  return { file:output[0]?.file, message, output, repeated };
 }
 
 async function verifyFinalists(completed, automatic, history, verify) {
@@ -208,4 +221,4 @@ async function verifyFinalists(completed, automatic, history, verify) {
   return rankCasts(done,limit,history);
 }
 
-module.exports = { scanFiles, castBatch, reviewBatch, verifyFinalists };
+module.exports = { inPractice, scanFiles, castBatch, reviewBatch, verifyFinalists };

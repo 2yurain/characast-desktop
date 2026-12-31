@@ -170,6 +170,32 @@ const arenaVision = (() => {
     return { x: left/width, y: top/height, w: (right-left)/width, h: h/height, open: loose };
   }
 
+  // 訓練場比分右下方有暫停鍵（圓圈裡兩條直線），多人對戰沒有。
+  // 兩條線要都亮，中間、兩旁和上下都要暗，只用相對亮度，不受場景顏色影響。
+  function hasPause(image, { x, y, scale }) {
+    if (x + 182*scale >= image.width || y + 70*scale >= image.height) return false;
+    for (const dx of [0, -1.5, 1.5]) for (const dy of [0, -2, 2]) {
+      const at = (u, v) => pixel(image, x + (u+dx)*scale, y + (v+dy)*scale, 1);
+      const dark = Math.max(...[43, 65].flatMap(v => [at(159, v), at(169, v)]),
+        ...[50, 54, 58].flatMap(v => [at(153.5, v), at(164, v), at(174.5, v)]));
+      const lit = Math.min(...[50, 54, 58].flatMap(v => [at(159, v), at(169, v)]));
+      if (lit > 140 && lit - dark > 55) return true;
+    }
+    return false;
+  }
+
+  // 連續三張看不到暫停鍵才算離開，中間被選單或特效擋住一兩張不受影響。半分鐘沒有計分板也算離開。
+  function createPracticeWatch() {
+    let on = false, missed = 0, seen = 0;
+    return (result, now) => {
+      if (now - seen > 30000) on = false;
+      if (result) seen = now;
+      if (result?.practice) { on = true; missed = 0; }
+      else if (result && on && ++missed >= 3) on = false;
+      return on;
+    };
+  }
+
   function inspect(image) {
     const anchor = findBoard(image);
     if (!anchor) return null;
@@ -185,7 +211,7 @@ const arenaVision = (() => {
     }
     // 單靠選單圖樣不足以確認對戰。即使沒把握報數，也可以定位遊戲區。
     if (readings.filter(r => r.similarity >= .62).length < 4) return null;
-    return { anchor, readings, values, rect: gameRect(image, anchor) };
+    return { anchor, readings, values, rect: gameRect(image, anchor), practice: hasPause(image, anchor) };
   }
 
   // 保守估計中央角色的綠色血條。只在已定位遊戲矩形時使用，要求矩形暗邊框與綠色填充。
@@ -223,6 +249,6 @@ const arenaVision = (() => {
     };
   }
 
-  return { inspect, gameRect, createTracker, inspectPlayerHealth, inspectPlayerBar, playerBar };
+  return { inspect, gameRect, createTracker, createPracticeWatch, inspectPlayerHealth, inspectPlayerBar, playerBar };
 })();
 if (typeof module !== 'undefined') module.exports = arenaVision;
