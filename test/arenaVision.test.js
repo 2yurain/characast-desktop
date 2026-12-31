@@ -70,6 +70,15 @@ test('計分板隨遊戲區移動，沒有任何手動框位也能辨識', () =>
   }
 });
 
+test('畫面右緣切掉一截選單，照樣讀得到', () => {
+  const image = frame(941, 61);
+  // 橫線原本到 251，從 246 開始蓋掉，模擬實況主把遊戲右邊裁掉一點。
+  for (let y = 26; y < 26+665; y++) for (let x = 941+246; x < 1600; x++) image.data.fill(0, (y*1600+x)*4, (y*1600+x)*4+3);
+  const result = inspect(image);
+  assert.ok(result);
+  assert.deepEqual(readScoreboard(result.values), board(7, 7));
+});
+
 test('缺少雙方數字的圖示與空白畫面都不觸發', () => {
   const image = frame(970, 75, false);
   assert.equal(inspect(image), null);

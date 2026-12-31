@@ -105,32 +105,35 @@ const arenaVision = (() => {
         while (x < width && data[i] >= 168) { x++; i += 4; }
         const len = x - start;
         if (len < 9 || len > 48) continue;
-        const mx = (x + start - 1) / 2;
-        const dist = Math.round(len * .55);
-        if (bright(mx, y-dist) < 145 || bright(mx, y+dist) < 145
-          || bright(mx, y-dist/2) > 145 || bright(mx, y+dist/2) > 145
-          || bright(mx-len*.75, y) < 135) continue;
-        const top = y - dist, bottom = y + dist;
-        if ([top, bottom].some(v => bright(mx-len*.3, v) < 140 || bright(mx+len*.3, v) < 140)) continue;
-        for (let span = Math.round(len*11.5); span <= len*16.5; span++) {
-          const s = span / 242, vx = mx - span, vy = y + 9.5*s;
-          if (vx < 655*s || vx + 270*s >= width || vy < 18*s || vy + 475*s >= height || s < .54) continue;
-          const at = (u, v) => bright(vx + u*s, vy + v*s);
-          if (at(-5, 4) < 130 || at(84, 0) < 133 || at(132, -3) < 132) continue;
-          // VS 上下筆畫、字洞及兩側隊伍色。移動地圖時這些特徵不變。
-          let contrast = at(-9,-4) + at(-1,-4) + at(-5,4) + at(5,-5) + at(5,0) + at(5,5)
-            - at(-5,-3) - at(0,3) - at(1,-2) - at(8,-2) - at(5,8) - at(-6,-8);
-          if (contrast < 240) continue;
-          let blue = 0, red = 0;
-          for (let u = -9; u <= 9; u++) for (let v = -8; v <= 8; v += 2) {
-            const l = (Math.round(vy+v*s) * width + Math.round(vx+(u-30)*s)) * 4;
-            const r = (Math.round(vy+v*s) * width + Math.round(vx+(u+30)*s)) * 4;
-            if (data[l+1] > 110 && data[l+2]-data[l] > 45) blue++;
-            if (data[r] > 105 && data[r]-data[r+1] > 45) red++;
+        // 有些實況主的畫面右緣會切掉一截選單。橫線變短時，用三條線的間距回推原本的長度。
+        const seen = (x + start - 1) / 2;
+        for (let full = len; full <= Math.min(48, len*1.6); full++) {
+          const mx = start + (full-1) / 2, dist = Math.round(full * .55);
+          if (bright(seen, y-dist) < 145 || bright(seen, y+dist) < 145
+            || bright(seen, y-dist/2) > 145 || bright(seen, y+dist/2) > 145
+            || bright(mx-full*.75, y) < 135) continue;
+          const top = y - dist, bottom = y + dist;
+          if ([top, bottom].some(v => bright(seen-len*.3, v) < 140 || bright(seen+len*.3, v) < 140)) continue;
+          for (let span = Math.round(full*11.5); span <= full*16.5; span++) {
+            const s = span / 242, vx = mx - span, vy = y + 9.5*s;
+            if (vx < 655*s || vx + 270*s >= width || vy < 18*s || vy + 475*s >= height || s < .54) continue;
+            const at = (u, v) => bright(vx + u*s, vy + v*s);
+            if (at(-5, 4) < 130 || at(84, 0) < 133 || at(132, -3) < 132) continue;
+            // VS 上下筆畫、字洞及兩側隊伍色。移動地圖時這些特徵不變。
+            let contrast = at(-9,-4) + at(-1,-4) + at(-5,4) + at(5,-5) + at(5,0) + at(5,5)
+              - at(-5,-3) - at(0,3) - at(1,-2) - at(8,-2) - at(5,8) - at(-6,-8);
+            if (contrast < 240) continue;
+            let blue = 0, red = 0;
+            for (let u = -9; u <= 9; u++) for (let v = -8; v <= 8; v += 2) {
+              const l = (Math.round(vy+v*s) * width + Math.round(vx+(u-30)*s)) * 4;
+              const r = (Math.round(vy+v*s) * width + Math.round(vx+(u+30)*s)) * 4;
+              if (data[l+1] > 110 && data[l+2]-data[l] > 45) blue++;
+              if (data[r] > 105 && data[r]-data[r+1] > 45) red++;
+            }
+            if (blue < 7 || red < 7) continue;
+            contrast += at(84,0) + at(132,-3) + at(178,0) - at(84,7) - at(123,0) - at(185,0);
+            if (contrast > (best?.contrast || 390)) best = { x: vx, y: vy, scale: s, contrast };
           }
-          if (blue < 7 || red < 7) continue;
-          contrast += at(84,0) + at(132,-3) + at(178,0) - at(84,7) - at(123,0) - at(185,0);
-          if (contrast > (best?.contrast || 390)) best = { x: vx, y: vy, scale: s, contrast };
         }
       }
     }
