@@ -130,7 +130,7 @@ function buildMix({ plan, meta, file, work, output, focus, tracks }) {
     '-movflags', '+faststart', '-t', String(plan.length), output];
 }
 
-async function renderShort({ file, dir, context, signal, progress = () => {}, focus = true, variant = 0, voice = true, logo = true, cast, box }) {
+async function renderShort({ file, dir, context, signal, progress = () => {}, focus = true, variant = 0, voice = true, cast, box }) {
   if (!localFile(file) || !(await fs.lstat(file)).isFile()) throw Error('請使用本機重播影片');
   const [ffmpeg, ffprobe] = await mediaTools();
   const meta = await probe(ffprobe, file, signal);
@@ -164,7 +164,7 @@ async function renderShort({ file, dir, context, signal, progress = () => {}, fo
     progress('編排直式畫面與字幕');
     if (!win) win = await studio(signal);
     for (const [i, cue] of plan.cues.entries()) {
-      const data = await win.paint({ host: plan.host, title: plan.title, game: plan.game, note: plan.note, labels: plan.labels, cue, dynamic: !!cast, logo });
+      const data = await win.paint({ host: plan.host, title: plan.title, game: plan.game, note: plan.note, labels: plan.labels, cue, dynamic: !!cast });
       await fs.writeFile(path.join(work, i + '.png'), Buffer.from(data, 'base64'));
     }
     win.close();

@@ -71,9 +71,9 @@ async function locateShortGame({ urls }) {
   return gameLocate.locate(images, arenaVision);
 }
 
-async function drawShort({ host, game, labels, note, title, cue, dynamic, logo }) {
+async function drawShort({ host, game, labels, note, title, cue, dynamic }) {
   const mark = document.getElementById('logo');
-  if (logo) await mark.decode();
+  await mark.decode();
   const sheet = document.createElement('canvas');
   sheet.width = 1080;
   sheet.height = 1920;
@@ -97,14 +97,12 @@ async function drawShort({ host, game, labels, note, title, cue, dynamic, logo }
   for (const [t, c] of [[0, '#031219ef'], [.15, '#031219a1'], [.27, '#03121900'], [.6, '#03121900'], [.83, '#031219d9'], [1, '#031219f8']]) shade.addColorStop(t, c);
   g.fillStyle = shade;
   g.fillRect(0, 0, 1080, 1920);
-  // 主角是主播：ID 放最顯眼的左上，標誌縮小放下面，可以關掉
+  // 主角是主播：ID 放最顯眼的左上，標誌固定放，但縮小、半透明，不搶畫面
   put(host, 67, 105, 570, 64, cream, 'left', 7);
-  if (logo) {
-    g.globalAlpha = .75;
-    g.drawImage(mark, 67, 158, 36, 36);
-    put('CharaCast', 112, 177, 160, 25, cream, 'left');
-    g.globalAlpha = 1;
-  }
+  g.globalAlpha = .55;
+  g.drawImage(mark, 67, 160, 30, 30);
+  put('CharaCast', 105, 176, 140, 23, cream, 'left');
+  g.globalAlpha = 1;
   put(game, 1005, 105, 340, 37, green, 'right');
   put(cue.replay ? '◀◀  慢動作' : cue.jump || note, 1007, 176, 480, 36, cue.replay || cue.jump ? amber : cream, 'right');
   if (cue.nums.length) {

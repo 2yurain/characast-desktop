@@ -22,7 +22,7 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
   const fine = () => settings.get('shortsStyle') === 'fine' && consented();
   const manualBox = () => { try { const box = settings.get('shortsBox'); gameRect(box, { width:1920,height:1080 }); return box; } catch { return null; } };
   const options = context => ({ fine: context?.source === 'batch' || (context?.source !== 'file' && fine()), revision,
-    focus: settings.get('shortsFocus') !== false, voice: settings.get('shortsVoice') !== false, logo: settings.get('shortsLogo') !== false });
+    focus: settings.get('shortsFocus') !== false, voice: settings.get('shortsVoice') !== false });
   // 影片左上角的主播 ID：自己填的 > Twitch 帳號 > 雲端給的顯示名稱。看別人的台時不掛自己的名字。
   const hostFor = context => context.source === 'watch' ? context.host : settings.get('shortsName') || streamerId || context.host;
   const allowed = socket => !!socket && socket === session && cloud.ws === socket && cloud.isConnected();
@@ -30,8 +30,8 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
   function notify(state) {
     const win = window();
     if (!win || win.isDestroyed()) return;
-    const { voice, focus, logo } = options();
-    win.webContents.send('shorts:state', allowed(session) ? { ...state, tools, supported, auto, voice, focus, logo,
+    const { voice, focus } = options();
+    win.webContents.send('shorts:state', allowed(session) ? { ...state, tools, supported, auto, voice, focus,
       name: settings.get('shortsName') || '', streamerId,
       style: fine() ? 'fine' : 'basic', consented: consented(), box: manualBox(), found } : null);
   }
@@ -123,7 +123,7 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
   ipcMain.handle('shorts:action', async (event, action, value) => {
     const win = window(), socket = session;
     if (!win || event.sender !== win.webContents || !allowed(socket)) return false;
-    const keys = { voice: 'shortsVoice', focus: 'shortsFocus', logo: 'shortsLogo' };
+    const keys = { voice: 'shortsVoice', focus: 'shortsFocus' };
     if (Object.hasOwn(keys, action) && typeof value === 'boolean') {
       settings.set(keys[action], value);
       notify(queue.status());
