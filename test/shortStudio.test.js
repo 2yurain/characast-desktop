@@ -163,13 +163,13 @@ test('遊戲定位只採一致的多張；右邊不明確又沒貼齊畫面就�
 
 test('因為操作自動存的重播只剪那一波，接梗剪最後一段，看不出來就照舊', async () => {
   const wait = setTimeout;
-  const save = async (play, seen = true) => {
+  const save = async (play, seen = true, category = 'x') => {
     const s = setup(), asked = [];
     s.render.cutPlay = async (a, plain) => { asked.push(a.file); return seen ? plain('part.mp4', 5) : null; };
     s.config();
-    await s.studio.save({ category:'x', shorts:{ version:2, source:'auto', mod:arena, lines:[{ text:'好', age:8 }], ...(play && { play }) } });
+    await s.studio.save({ category, shorts:{ version:2, source:'auto', mod:arena, lines:[{ text:'好', age:8 }], ...(play && { play }) } });
     await new Promise(r => wait(r, 15));
-    return { asked:asked.length, file:s.calls.at(-1)[1].file, age:s.calls.at(-1)[1].context.lines[0].age };
+    return { asked:asked.length, made:s.calls.length, file:s.calls.at(-1)?.[1].file, age:s.calls.at(-1)?.[1].context.lines[0].age };
   };
   globalThis.setTimeout = (f, ms, ...a) => wait(f, ms === 4000 ? 0 : ms, ...a);
   try {
@@ -178,6 +178,9 @@ test('因為操作自動存的重播只剪那一波，接梗剪最後一段，�
     assert.ok(Math.abs(cut.age-3) < 1);
     assert.deepEqual([(await save(false)).asked,(await save(false)).file],[0,'C:\\r\\a.mp4']);
     assert.deepEqual([(await save(true,false)).asked,(await save(true,false)).file],[1,'C:\\r\\a.mp4']);
+    const dull = await save(true,false,'精彩操作');
+    assert.deepEqual([dull.asked,dull.made],[1,0]);   // 沒有精彩的一波就不硬剪
+    assert.equal((await save(true,true,'精彩操作')).file,'part.mp4');
   } finally { globalThis.setTimeout = wait; }
 });
 
@@ -197,4 +200,30 @@ test('影片掛主播 ID：自己填的優先，沒填用 Twitch 帳號，看別
   assert.equal(s.calls.at(-1)[1].context.host, undefined);
   await s.act('name', '');
   assert.equal((await cut()).context.host, 'demo_ch');
+});
+
+test('雲端短暫斷線時，本機的一般剪輯照樣剪完；換配對就停，精緻斷線也停', async () => {
+  const run = async (store, during) => {
+    const s = setup({ store });
+    let finish, signal;
+    const hold = a => { signal = a.signal; return new Promise(r => { finish = r; }); };
+    s.render.renderShort = hold;
+    s.render.castBatch = hold;
+    s.config();
+    await s.clip('aov');
+    during(s);
+    finish({ file:'b.mp4', message:'好了' });
+    await tick();
+    const ws = s.cloud.ws = {};
+    s.cloud.isConnected = () => true;
+    s.config();
+    return { aborted:signal.aborted, file:s.last()?.last?.file, ws };
+  };
+  const drop = s => { s.cloud.isConnected = () => false; s.cloud.emit('status'); };
+  const basic = await run({}, drop);
+  assert.deepEqual([basic.aborted,basic.file],[false,'b.mp4']);
+  const moved = await run({}, s => { drop(s); s.values.set('desktopToken','another'); });
+  assert.notEqual(moved.file,'b.mp4');
+  const store = { shortsStyle:'fine', shortsConsent:require('node:crypto').createHash('sha256').update('token-for-this-pairing').digest('hex').slice(0,24) };
+  assert.equal((await run(store, drop)).aborted,true);
 });

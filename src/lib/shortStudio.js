@@ -45,11 +45,15 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
     const { context, signal } = args;
     if (context.source !== 'auto' || !context.play || !context.mod) return basic(args);
     args.progress?.('找出最好看的那一波');
+    let failed = false;
     const result = await work.cutPlay({ file: args.file, box: manualBox(), mod: context.mod, signal }, (file, after) => basic({ ...args, file,
       context: { ...context, lines: (context.lines || []).map(l => ({ ...l, age: l.age - after })) } })).catch(e => {
       if (signal?.aborted) throw e;
+      failed = true;
       return null;
     });
+    // 只因為操作好看才存的重播，回頭看沒有精彩的一波就不出片。搶龍這類有別的理由，照舊剪最後一段。
+    if (!result && !failed && context.strict) return { file:null, message:'這段沒有特別精彩的一波，沒有出片，重播仍保留' };
     return result || basic(args);
   }
   async function render(args) {
@@ -75,28 +79,29 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
       return { ...result, message:'找不到遊戲畫面，這支先用一般方式剪好了' };
     }
   }
-  const queue = createShortQueue({ render, directory, allowed, notify, options });
-  function reset() {
+  const queue = createShortQueue({ render, directory, allowed, notify, options, owner: pairing });
+  function disconnect() {
     session = null;
     modules = [];
     supported = false;
     auto = null;
-    streamerId = '';
     history.length = 0;
+    queue.offline();
+  }
+  function reset() {
+    disconnect();
+    streamerId = '';
     queue.clear();
   }
-  cloud.on('status', () => { if (session && !allowed(session)) reset(); });
+  cloud.on('status', () => { if (session && !allowed(session)) disconnect(); });
   cloud.on('message', msg => {
     if (msg.type === 'shorts.auto' && allowed(session)) {
       if (typeof msg.on === 'boolean') auto = msg.on;
       return notify(queue.status());
     }
     if (msg.type !== 'perception.config') return;
-    if (!msg.shortsAdmin || !msg.spectatorAdmin) {
-      if (session) reset();
-      return;
-    }
-    if (session && session !== cloud.ws) reset();
+    if (!msg.shortsAdmin || !msg.spectatorAdmin) return reset();
+    if (session && session !== cloud.ws) disconnect();
     session = cloud.ws;
     supported = msg.castSupported === true;
     auto = typeof msg.autoClip === 'boolean' ? msg.autoClip : null;
