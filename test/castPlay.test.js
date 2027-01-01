@@ -78,5 +78,9 @@ test('直播中殘血打贏只通知一次，普通單殺、陣亡與換局不�
   assert.ok(win[0]>=26 && win[0]<=32);
   assert.deepEqual(run(flat(40),{ 20:{K:1} }),[]);
   assert.deepEqual(run(fight,{ 25:{D:1} }),[]);
+  // 血最低時死亡數那格被特效蓋住，照樣看得出來；先前沒讀到的格子補上時不算新增
+  const gaps = Object.fromEntries(fight.map((v,i) => [i,{ D:v < .5 ? null : 0 }]));
+  assert.equal(run(fight,{ ...gaps, 24:{ ...gaps[24],K:1 } }).length,1);
+  assert.deepEqual(run(flat(40),{ 0:{K:null}, 20:{K:3} }),[]);
   assert.equal(createPlayWatch().add(null,[],1),false);
 });

@@ -105,12 +105,14 @@ function createPlayWatch() {
   function reset() { rows = []; facts = []; board = null; }
   function add(values, bars, now) {
     const t = now/1000, stats = ['K','D','A'];
-    if (!values || !stats.every(k => Number.isInteger(values[k]))) return false;
-    if (board && (t-seen > 20 || stats.some(k => values[k] < board[k]))) reset();
-    for (const key of board ? stats : []) {
+    const read = values ? stats.filter(k => Number.isInteger(values[k])) : [];
+    if (!read.length) return false;
+    if (board && (t-seen > 20 || read.some(k => values[k] < board[k]))) reset();
+    for (const key of board ? read : []) {
       if (values[key] > board[key]) facts.push({ t, key, from:board[key], to:values[key] });
     }
-    board = { K:values.K, D:values.D, A:values.A };
+    // 特效常在血最低的瞬間蓋住某一格，沒讀到的沿用上一次，別把那一秒的血量一起丟掉
+    board = { ...board, ...Object.fromEntries(read.map(k => [k,values[k]])) };
     seen = t;
     rows.push({ t, bars:bars || [] });
     rows = rows.filter(r => t-r.t <= KEEP);
