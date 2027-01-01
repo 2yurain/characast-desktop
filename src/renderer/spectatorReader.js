@@ -42,7 +42,7 @@ async function createSpectatorReader(mod, replay = false) {
       const rect = { x:pad/canvas.width, y:pad/canvas.height, w:width/canvas.width, h:height/canvas.height };
       const bar = result ? arenaVision.inspectPlayerBar(image,rect) : null;
       return { values:complete && possible ? v : {}, board:!!result, practice:!!result?.practice, event:replayBanner.inspect(image,rect),
-        hp:bar?.hp ?? null, bar };
+        hp:bar?.hp ?? null, bar, bars:result ? arenaVision.listPlayerBars(image,rect) : undefined };
     }
     if (practice(result, Date.now())) return { values: {} };
     const values = track(result && perceptionCore.readScoreboard(result.values), Date.now());

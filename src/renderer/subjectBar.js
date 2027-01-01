@@ -62,7 +62,64 @@ const subjectBar = (() => {
     if (Math.max(...values)-Math.min(...values)>(spec.agree ?? .22)) return null;
     return { hp:best.hp, x:(best.x-left)/w, y:(best.y-top)/h };
   }
-  return { find };
+  // 列出所有像血條的位置，不判斷哪一條是主體；給重播用，由 castPlay 依整段影片的固定位置挑。
+  // 填色右邊接暗底即可，容許白色護盾和黃色扣血，亮背景、下方緊貼魔力條也讀得到。
+  function candidates(image, rect, spec) {
+    if (!image || !rect || !spec) return [];
+    const { width, height, data } = image;
+    const w = rect.w*width, h = rect.h*height, left = rect.x*width, top = rect.y*height;
+    const [minW, minH] = spec.minSize || [480, 220];
+    if (!(w>=minW && h>=minH) || data.length!==width*height*4) return [];
+    const { channel = 1, min = 105, margin = [26, 20] } = spec.fill || {};
+    const others = [0,1,2].filter(c => c!==channel);
+    const rgb = (x,y) => 4*(y*width+x);
+    const filled = (x,y) => {
+      const i = rgb(x,y), v = data[i+channel];
+      return v>min && v-data[i+others[0]]>margin[0] && v-data[i+others[1]]>margin[1];
+    };
+    const dark = (x,y) => { const i = rgb(x,y); return Math.max(data[i],data[i+1],data[i+2])<95; };
+    const trail = (x,y) => {
+      const i = rgb(x,y), r = data[i], g = data[i+1], b = data[i+2];
+      return (Math.min(r,g,b)>150 && Math.max(r,g,b)-Math.min(r,g,b)<60) || (r>140 && g>110 && b<120);
+    };
+    const widths = spec.widths || [.08], barW = Math.round(w*widths[widths.length>>1]*.98);
+    const scale = w/1536, tall = Math.max(6,Math.round(13*scale)), thin = Math.max(2,Math.round(4*scale));
+    const x1 = Math.min(width-barW-5,Math.round(left+w*.60)), y1 = Math.min(height-tall-2,Math.round(top+h*.50));
+    const found = [];
+    for (let y=Math.max(tall+6,Math.round(top+h*.18)); y<y1; y++) {
+      for (let x=Math.max(4,Math.round(left+w*.36)); x<x1; x++) {
+        if (!filled(x,y) || filled(x-1,y) || !(dark(x-2,y) || dark(x-3,y))) continue;
+        let body = 0, last = 0, fill = 0;
+        for (let j=0; j<barW; j++) {
+          if (filled(x+j,y)) { fill++; last = j+1; body++; }
+          else if (dark(x+j,y) || trail(x+j,y)) body++;
+        }
+        // 填色要從左邊連續到盡頭，中間只容許刻度線。
+        if (body/barW<.9 || fill/last<.78) continue;
+        if (![0,1,2,3].some(j => dark(x+barW+j,y))) continue;
+        const mid = x+Math.min(3,last-1);
+        let up = y, down = y;
+        while (y-up<tall+1 && filled(mid,up-1)) up--;
+        while (down-y<tall+1 && filled(mid,down+1)) down++;
+        if (down-up+1<thin || down-up+1>tall) continue;
+        let edge = 0;
+        for (let k=1; k<=4; k++) {
+          let n = 0;
+          for (let j=0; j<barW; j++) if (dark(x+j,up-k)) n++;
+          edge = Math.max(edge,n/barW);
+        }
+        if (edge<.7) continue;
+        found.push({ hp:last/barW, x:(x+barW/2-left)/w, y:(y-top)/h, score:body/barW+edge });
+      }
+    }
+    // 同一條血條每一行都會中，只留最清楚的一行。
+    const list = [];
+    for (const c of found.sort((a,b) => b.score-a.score)) {
+      if (list.length<8 && !list.some(o => Math.abs(o.x-c.x)<.02 && Math.abs(o.y-c.y)<.02)) list.push(c);
+    }
+    return list.map(({ hp,x,y }) => ({ hp,x,y }));
+  }
+  return { find, candidates };
 })();
 
 if (typeof module !== 'undefined') module.exports = subjectBar;

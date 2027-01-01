@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { castRequest } = require('../src/lib/castRequest');
-const { verifyFinalists, inPractice, reviewBatch, bestMoment } = require('../src/lib/castBatch');
+const { verifyFinalists, inPractice, reviewBatch } = require('../src/lib/castBatch');
 const { gameRect, windows, signals, rankCasts, castPlan, shortlist } = require('../src/lib/castTimeline');
 const { manualReplay } = require('../src/lib/shortQueue');
 
@@ -30,17 +30,6 @@ test('整批挑精華略過訓練場前後的片段',()=>{
   assert.equal(inPractice(rows,9),true);
   assert.equal(inPractice(rows,18),false);
   assert.equal(inPractice([],5),false);
-});
-test('都沒入選時挑 10 秒內戰果最好的一波，只有陣亡就不剪',()=>{
-  const at=(file,t,key,from,to=from+1)=>({file,t,duration:170,facts:[{t:0,key,from,to}]});
-  const best=bestMoment([at('a',50,'K',0),at('a',80,'A',0),at('a',82,'A',1),at('a',88,'K',1),at('b',30,'K',2),at('b',32,'D',0)]);
-  assert.equal(best.file,'a');
-  assert.equal(best.value,4);
-  assert.deepEqual([best.start,best.stop],[74,92]);
-  assert.equal(bestMoment([at('a',50,'D',0)]),null);
-  assert.equal(bestMoment([]),null);
-  // 同一次變化會出現在好幾個候選裡，只能算一次。
-  assert.equal(bestMoment([at('a',50,'K',0),{...at('a',51,'K',0),facts:[{t:-1,key:'K',from:0,to:1}]}]).value,2);
 });
 test('沒入選時分得出是剛剪過還是沒到標準',async()=>{
   const run=history=>reviewBatch([],{files:['a'],pictures:true,automatic:true,history,context:{}});

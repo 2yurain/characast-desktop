@@ -226,6 +226,9 @@ const arenaVision = (() => {
   function inspectPlayerBar(image, rect) {
     return bars.find(image, rect, playerBar);
   }
+  function listPlayerBars(image, rect) {
+    return bars.candidates(image, rect, playerBar);
+  }
   function inspectPlayerHealth(image, rect) {
     return inspectPlayerBar(image, rect)?.hp ?? null;
   }
@@ -252,6 +255,6 @@ const arenaVision = (() => {
     };
   }
 
-  return { inspect, gameRect, createTracker, createPracticeWatch, inspectPlayerHealth, inspectPlayerBar, playerBar };
+  return { inspect, gameRect, createTracker, createPracticeWatch, inspectPlayerHealth, inspectPlayerBar, listPlayerBars, playerBar };
 })();
 if (typeof module !== 'undefined') module.exports = arenaVision;

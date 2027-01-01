@@ -8,6 +8,8 @@ const { randomUUID } = require('node:crypto');
 const { studio, run, probe, mediaTools, fileOnly, localFile, renderShort } = require('./shortMedia');
 const { gameRect, windows, shortlist, rankCasts, castPlan } = require('./castTimeline');
 const { track, summarize, pickTimes } = require('./castTrack');
+const { signals } = require('./castSignals');
+const { lockBars, bestPlay } = require('./castPlay');
 
 const DENSE_FPS = 4, BEFORE = 5.5, AFTER = 3.5;
 
@@ -99,7 +101,7 @@ async function scanFiles({ files, box, mod, work, progress, signal, onScan, onFo
         '-q:v','3','-threads','2',path.join(folder,'%05d.jpg')],signal,Math.max(180000,meta.duration*1000));
       const images = (await fs.readdir(folder)).sort().map(name => path.join(folder,name));
       const urls = images.map(f => pathToFileURL(f).href);
-      const rows = await reader.read({ urls, mod, start:0, fps:1, scan:true });
+      const rows = lockBars(await reader.read({ urls, mod, start:0, fps:1, scan:true }));
       rows.forEach((r,i) => { r.image=images[i]; });
       const scanned = { file, rows, duration:meta.duration, crop, mod };
       onScan?.(scanned);
@@ -115,36 +117,9 @@ async function scanFiles({ files, box, mod, work, progress, signal, onScan, onFo
 const inPractice = (rows, t) => rows.filter(r => r.board)
   .reduce((best,r) => !best || Math.abs(r.t-t) < Math.abs(best.t-t) ? r : best, null)?.practice === true;
 
-// 一支都沒入選時，從讀到的數字找最好的一波：10 秒內擊殺和助攻最多，陣亡扣分。
-// 只看數字，不重新評分。沒有正面變化就回 null，不硬剪。
-function bestMoment(all) {
-  const files = new Map();
-  for (const c of all) {
-    if (!files.has(c.file)) files.set(c.file, { duration:c.duration, facts:new Map() });
-    for (const f of c.facts) {
-      const t = c.t + f.t;
-      files.get(c.file).facts.set(f.key + '|' + t.toFixed(1), { ...f, t });
-    }
-  }
-  const worth = { K:2, A:1, D:-1.5 };
-  let best = null;
-  for (const [file,{ duration,facts }] of files) {
-    const list = [...facts.values()].filter(f => worth[f.key] && f.to > f.from).sort((a,b) => a.t-b.t);
-    for (const end of list.filter(f => f.key !== 'D')) {
-      const run = list.filter(f => f.t >= end.t-10 && f.t <= end.t);
-      const near = list.filter(f => f.t >= end.t-10 && f.t <= end.t+3);
-      const value = near.filter(f => f.key === 'D' || run.includes(f)).reduce((n,f) => n + worth[f.key]*(f.to-f.from), 0);
-      if (value <= 0 || (best && value <= best.value)) continue;
-      const stop = Math.min(duration, end.t+4);
-      best = { file, value, start:Math.max(0, Math.min(run[0].t-6, stop-14)), stop };
-    }
-  }
-  return best && best.stop - best.start >= 4 ? best : null;
-}
-
 // 切成一小段交給一般剪法，暫存檔跟著這批一起刪除。
-async function cutBest(all, { work, signal, plain }) {
-  const best = bestMoment(all);
+async function cutBest(scans, { mod, work, signal, plain }) {
+  const best = bestPlay(scans.map(s => ({ ...s, facts:signals(s.rows,mod), skip:t => inPractice(s.rows,t) })));
   if (!best) return null;
   const [ffmpeg] = await mediaTools(), file = path.join(work,'best.mp4');
   await run(ffmpeg,['-nostdin',...fileOnly,'-ss',best.start.toFixed(2),'-i',best.file,'-t',(best.stop-best.start).toFixed(2),
@@ -159,13 +134,13 @@ async function castBatch(opts) {
   const work = await fs.mkdtemp(path.join(os.tmpdir(),'characast-cast-'));
   try {
     const found = await scanFiles({ files, box, mod:context.mod, work, progress, signal,
-      onScan:s => scans.set(s.file,s.rows), onFound:area => { used++; onFound?.(area); } });
-    const all = automatic ? found : found.filter(c => !inPractice(scans.get(c.file) || [],c.t));
+      onScan:s => scans.set(s.file,s), onFound:area => { used++; onFound?.(area); } });
+    const all = automatic ? found : found.filter(c => !inPractice(scans.get(c.file)?.rows || [],c.t));
     const refine = choices => densify(choices,{ mod:context.mod, work, signal, progress });
     const result = await reviewBatch(all,{ refine, ...opts });
     if (!automatic && opts.plain && !result.output.length) {
       progress('沒有一波到精緻標準，改剪最好的一波');
-      const plain = await cutBest(all,{ work, signal, plain:opts.plain });
+      const plain = await cutBest([...scans.values()],{ mod:context.mod, work, signal, plain:opts.plain });
       if (plain) Object.assign(result,{ file:plain.file, message:'評估 ' + result.reviewed + ' 波，都沒到精緻標準，先用一般方式剪最好的一波' });
     }
     const missed = files.length - used, notes = [];
@@ -263,4 +238,4 @@ async function verifyFinalists(completed, automatic, history, verify) {
   return rankCasts(done,limit,history);
 }
 
-module.exports = { bestMoment, inPractice, scanFiles, castBatch, reviewBatch, verifyFinalists };
+module.exports = { inPractice, scanFiles, castBatch, reviewBatch, verifyFinalists };
