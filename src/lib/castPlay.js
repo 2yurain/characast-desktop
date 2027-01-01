@@ -37,6 +37,17 @@ function lockBars(rows) {
   return rows;
 }
 
+// 對戰中讀不到戰績，幾乎都是計分板、商店、設定或大地圖蓋住畫面。沒有戰績欄的遊戲不判斷。
+const covered = r => r.panel || r.board === false;
+
+// 前後碰到選單就提早收、延後開始，退到相鄰的乾淨畫面；gap 是兩張畫面的間隔秒數。
+function trimMenus(clip, rows, gap) {
+  const opened = rows.find(r => covered(r) && r.t > clip.last && r.t < clip.stop+gap);
+  const closed = rows.findLast(r => covered(r) && r.t < clip.first && r.t > clip.start-gap);
+  return { ...clip, stop:opened ? Math.min(clip.stop,Math.max(clip.last,opened.t-gap)) : clip.stop,
+    start:closed ? Math.max(clip.start,Math.min(clip.first,closed.t+gap)) : clip.start };
+}
+
 function rate(t, hp, facts) {
   const inside = facts.filter(f => f.t >= t-8 && f.t <= t+2);
   const count = key => inside.filter(f => f.key === key).reduce((n,f) => n + f.to-f.from, 0);
@@ -77,12 +88,12 @@ function bestPlay(scans) {
     for (const { t } of rows) {
       const play = rate(t,hp,events);
       if (!play || play.value < LEAST || (best && play.value <= best.value) || skip?.(t)) continue;
-      const stop = Math.min(duration,play.last+4);
-      const start = Math.max(0,Math.min(play.first-4,stop-14));
-      if (stop-start >= 4) best = { file, value:play.value, start, stop };
+      const stop = Math.min(duration,play.last+4), start = Math.max(0,Math.min(play.first-4,stop-14));
+      const clip = trimMenus({ file, value:play.value, first:play.first, last:play.last, start, stop },rows,1);
+      if (clip.stop-clip.start >= 4) best = clip;
     }
   }
   return best;
 }
 
-module.exports = { lockBars, bestPlay };
+module.exports = { lockBars, bestPlay, trimMenus };

@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { lockBars, bestPlay } = require('../src/lib/castPlay');
+const { lockBars, bestPlay, trimMenus } = require('../src/lib/castPlay');
 const subjectBar = require('../src/renderer/subjectBar');
 
 const rows = hp => hp.map((v,i) => ({ t:i+.5, hp:v }));
@@ -26,6 +26,20 @@ test('打贏後陣亡仍可入選但輸給活下來的，單純陣亡或普通�
   assert.equal(bestPlay([scan('a',fight,[ev(25.5,'D')])]),null);
   assert.equal(bestPlay([scan('a',flat(40),[ev(20.5,'A')])]),null);
   assert.equal(bestPlay([]),null);
+});
+test('打完就開計分板或商店時，在打開之前收尾，開頭也不含選單', () => {
+  const one = scan('a',flat(40),[ev(20.5,'K')]);
+  one.rows[22].panel = true;
+  one.rows[10].board = false;
+  const best = bestPlay([one]);
+  assert.equal(best.stop,21.5);
+  assert.equal(best.start,11.5);
+});
+test('加密檢查時只裁頭尾，不裁到打的過程，沒有選單就不變', () => {
+  const clip = { start:10, first:14, last:20, stop:24 };
+  assert.deepEqual(trimMenus(clip,[{t:16,panel:true},{t:22,board:true},{t:23,panel:true}],.5),{ ...clip, stop:22.5 });
+  assert.equal(trimMenus(clip,[{t:20.1,panel:true}],.5).stop,20);
+  assert.deepEqual(trimMenus(clip,[{t:22,board:true},{t:23}],.5),clip);
 });
 test('讀不到血量時只看有沒有打贏，訓練場略過', () => {
   const blind = scan('a',flat(40,null),[ev(20.5,'K')]);

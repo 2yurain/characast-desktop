@@ -9,7 +9,7 @@ const { studio, run, probe, mediaTools, fileOnly, localFile, renderShort } = req
 const { gameRect, windows, shortlist, rankCasts, castPlan } = require('./castTimeline');
 const { track, summarize, pickTimes } = require('./castTrack');
 const { signals } = require('./castSignals');
-const { lockBars, bestPlay } = require('./castPlay');
+const { lockBars, bestPlay, trimMenus } = require('./castPlay');
 
 const DENSE_FPS = 4, BEFORE = 5.5, AFTER = 3.5;
 
@@ -117,10 +117,33 @@ async function scanFiles({ files, box, mod, work, progress, signal, onScan, onFo
 const inPractice = (rows, t) => rows.filter(r => r.board)
   .reduce((best,r) => !best || Math.abs(r.t-t) < Math.abs(best.t-t) ? r : best, null)?.practice === true;
 
+const EDGE_FPS = 6;
+// 選單常常只開不到一秒，每秒一張會漏掉。選好片段後，把頭尾再加密看一次。
+async function cleanEdges(best, { crop, mod, work, signal }) {
+  const [ffmpeg] = await mediaTools(), reader = await studio(signal), rows = [];
+  try {
+    for (const [i,[from,to]] of [[best.start,best.first],[best.last,best.stop]].entries()) {
+      if (to-from < .5) continue;
+      const folder = path.join(work,'edge-'+i);
+      await fs.mkdir(folder);
+      await run(ffmpeg,['-nostdin',...fileOnly,'-threads','2','-ss',from.toFixed(3),'-i',best.file,'-t',(to-from).toFixed(3),'-an',
+        '-vf',crop+',fps='+EDGE_FPS+',scale=1536:864:force_original_aspect_ratio=decrease','-q:v','3','-threads','2',
+        path.join(folder,'%05d.jpg')],signal,60000);
+      const urls = (await fs.readdir(folder)).sort().map(name => pathToFileURL(path.join(folder,name)).href);
+      if (urls.length) rows.push(...await reader.read({ urls, mod, start:from, fps:EDGE_FPS, scan:true, dense:true }));
+    }
+  } finally { reader.close(); }
+  return trimMenus(best,rows,1/EDGE_FPS);
+}
+
 // 切成一小段交給一般剪法，暫存檔跟著這批一起刪除。
 async function cutBest(scans, { mod, work, signal, plain }) {
-  const best = bestPlay(scans.map(s => ({ ...s, facts:signals(s.rows,mod), skip:t => inPractice(s.rows,t) })));
-  if (!best) return null;
+  const pick = bestPlay(scans.map(s => ({ ...s, facts:signals(s.rows,mod), skip:t => inPractice(s.rows,t) })));
+  if (!pick) return null;
+  const best = await cleanEdges(pick,{ crop:scans.find(s => s.file===pick.file).crop, mod, work, signal }).catch(e => {
+    if (signal.aborted) throw e;
+    return pick; // 檢查不了就照原本的長度剪
+  });
   const [ffmpeg] = await mediaTools(), file = path.join(work,'best.mp4');
   await run(ffmpeg,['-nostdin',...fileOnly,'-ss',best.start.toFixed(2),'-i',best.file,'-t',(best.stop-best.start).toFixed(2),
     '-map','0:v:0','-map','0:a:0?','-c:v','libx264','-preset','veryfast','-crf','16','-threads','4','-c:a','aac','-b:a','192k',file],signal);
