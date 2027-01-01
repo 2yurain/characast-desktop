@@ -28,3 +28,5 @@ button.shorts-switch[aria-checked=true] { background:#22534b; border-color:var(-
 #shorts-canvas { position:relative; cursor:crosshair; touch-action:none; user-select:none; border-radius:8px; overflow:hidden }
 #shorts-shot { display:block; width:100% }
 #shorts-frame { position:absolute; border:2px solid var(--accent); box-shadow:0 0 0 2000px #0009; pointer-events:none }
+
+#shorts-name { width:170px; flex:none; margin:0; font-size:13px }

@@ -101,7 +101,7 @@ function planShort({ duration, rows, mod, host, lines = [], source, variant = 0,
     cues.push({ at, nums, index, tag, text, replay, jump });
   }
   const safe = cues.length <= 20 ? cues : [{ at: 0, nums: [], index: -1, tag: '', text: '', replay: false }];
-  return { title: beats[0]?.at < 1 ? '' : title, note, host: clean(host, 16) || '直播精華', game: clean(mod?.label, 18) || '精華回放',
+  return { title: beats[0]?.at < 1 ? '' : title, note, host: clean(host, 25) || '直播精華', game: clean(mod?.label, 18) || '精華回放',
     spans, length: seconds(length), labels: labelsOut, cues: safe, beats: safe === cues ? beats : [] };
 }
 

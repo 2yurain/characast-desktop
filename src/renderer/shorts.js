@@ -28,7 +28,8 @@ const shortsUI = (() => {
     if (await act('consent', true)) await (next === 'batch' ? pick() : useFine());
   };
   el('revoke').onclick = () => act('consent', false);
-  for (const k of ['focus', 'voice']) el(k).onchange = () => act(k, el(k).checked);
+  for (const k of ['focus', 'voice', 'logo']) el(k).onchange = () => act(k, el(k).checked);
+  el('name').onchange = () => act('name', el('name').value);
   el('choose').onclick = async () => { if (!await act('choose', el('module').value)) { note = '這支影片沒辦法剪'; paint(); } };
   el('show').onclick = () => act('show');
   el('cancel').onclick = () => act('cancel');
@@ -113,6 +114,9 @@ const shortsUI = (() => {
     el('ask').hidden = !wanted;
     el('voice').checked = state.voice;
     el('focus').checked = state.focus;
+    el('logo').checked = state.logo;
+    if (document.activeElement !== el('name')) el('name').value = state.name;
+    el('name').placeholder = state.streamerId || '你的頻道 ID';
     el('where').textContent = state.box ? '用你自己框的（左上寬高 ' + percent(state.box) + '）' : '自動找';
     el('reset').hidden = !state.box;
     el('revoke').hidden = !consented;

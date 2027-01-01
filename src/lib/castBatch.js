@@ -183,7 +183,7 @@ async function castBatch(opts) {
 }
 
 // 初評、複核、選片與輸出共用同一批本機證據。模型不接收檔案名稱或來源位置。
-async function reviewBatch(all,{ files, context, dir, progress = () => {}, signal, voice, focus, pictures, request,
+async function reviewBatch(all,{ files, context, dir, progress = () => {}, signal, voice, logo, focus, pictures, request,
   history = [], automatic = false, inspect = () => {}, refine }) {
   const batch = randomUUID();
   const choices = shortlist(all.filter(c => pictures || c.facts.length),automatic ? 2 : 12,history,pictures);
@@ -242,7 +242,7 @@ async function reviewBatch(all,{ files, context, dir, progress = () => {}, signa
       const response = await request({ action:'voice',batch,ticket:c.review.ticket });
       audio = response.audio || [];
     }
-    const result = await renderShort({ file:c.file,dir,context,signal,progress,focus,voice,cast:{ plan,audio } });
+    const result = await renderShort({ file:c.file,dir,context,signal,progress,focus,voice,logo,cast:{ plan,audio } });
     output.push(result);
     if (automatic) {
       history.push({ file:c.file, series:c.series, facts:c.facts, review:c.review, t:c.t });

@@ -15,21 +15,24 @@ const { gameRect } = require('./castTimeline');
 // 精緻 = 小夏挑片、寫賽評、配音，要送遊戲畫面的截圖。同意綁在這次配對，換帳號要重新問。
 function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings, render: work = { castBatch, cutPlay, renderShort } }) {
   let session, modules = [], tools = false, toolCheck;
-  let supported = false, auto = null, found = null, revision = 0;
+  let supported = false, auto = null, found = null, revision = 0, streamerId = '';
   const history = [];
   const pairing = () => createHash('sha256').update(String(settings.get('desktopToken') || '')).digest('hex').slice(0, 24);
   const consented = () => !!settings.get('desktopToken') && settings.get('shortsConsent') === pairing();
   const fine = () => settings.get('shortsStyle') === 'fine' && consented();
   const manualBox = () => { try { const box = settings.get('shortsBox'); gameRect(box, { width:1920,height:1080 }); return box; } catch { return null; } };
   const options = context => ({ fine: context?.source === 'batch' || (context?.source !== 'file' && fine()), revision,
-    focus: settings.get('shortsFocus') !== false, voice: settings.get('shortsVoice') !== false });
+    focus: settings.get('shortsFocus') !== false, voice: settings.get('shortsVoice') !== false, logo: settings.get('shortsLogo') !== false });
+  // 影片左上角的主播 ID：自己填的 > Twitch 帳號 > 雲端給的顯示名稱。看別人的台時不掛自己的名字。
+  const hostFor = context => context.source === 'watch' ? context.host : settings.get('shortsName') || streamerId || context.host;
   const allowed = socket => !!socket && socket === session && cloud.ws === socket && cloud.isConnected();
   const directory = path.join(app.getPath('videos'), 'CharaCast Shorts');
   function notify(state) {
     const win = window();
     if (!win || win.isDestroyed()) return;
-    const { voice, focus } = options();
-    win.webContents.send('shorts:state', allowed(session) ? { ...state, tools, supported, auto, voice, focus,
+    const { voice, focus, logo } = options();
+    win.webContents.send('shorts:state', allowed(session) ? { ...state, tools, supported, auto, voice, focus, logo,
+      name: settings.get('shortsName') || '', streamerId,
       style: fine() ? 'fine' : 'basic', consented: consented(), box: manualBox(), found } : null);
   }
   const dynamic = () => supported && allowed(session) && tools && fine();
@@ -52,7 +55,7 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
   async function render(args) {
     const batch = args.context.source === 'batch';
     // 沒開播時雲端不知道在玩什麼。只有一款支援的遊戲就先當成它，認不出計分板也不會硬套。
-    const context = { ...args.context, mod: args.context.mod || (args.context.source === 'file' ? null : modules.length === 1 ? modules[0] : null) };
+    const context = { ...args.context, host: hostFor(args.context), mod: args.context.mod || (args.context.source === 'file' ? null : modules.length === 1 ? modules[0] : null) };
     if (!args.fine || !supported) {
       if (batch) throw Error('要先打開 AI 視覺才能挑精華');
       return single({ ...args, context });
@@ -78,6 +81,7 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
     modules = [];
     supported = false;
     auto = null;
+    streamerId = '';
     history.length = 0;
     queue.clear();
   }
@@ -97,6 +101,7 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
     supported = msg.castSupported === true;
     auto = typeof msg.autoClip === 'boolean' ? msg.autoClip : null;
     modules = msg.spectatorModules || [];
+    streamerId = typeof msg.streamerId === 'string' ? msg.streamerId.slice(0, 40) : '';
     notify(queue.status());
     if (!toolCheck) {
       toolCheck = mediaTools().then(() => { tools = true; }, () => { tools = false; })
@@ -118,9 +123,16 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
   ipcMain.handle('shorts:action', async (event, action, value) => {
     const win = window(), socket = session;
     if (!win || event.sender !== win.webContents || !allowed(socket)) return false;
-    const keys = { voice: 'shortsVoice', focus: 'shortsFocus' };
+    const keys = { voice: 'shortsVoice', focus: 'shortsFocus', logo: 'shortsLogo' };
     if (Object.hasOwn(keys, action) && typeof value === 'boolean') {
       settings.set(keys[action], value);
+      notify(queue.status());
+      return true;
+    }
+    if (action === 'name') {
+      if (typeof value !== 'string') return false;
+      const name = value.replace(/\s+/g, ' ').trim().slice(0, 24);
+      if (name) settings.set('shortsName', name); else settings.delete('shortsName');
       notify(queue.status());
       return true;
     }

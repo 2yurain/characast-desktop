@@ -180,3 +180,24 @@ test('因為操作自動存的重播只剪那一波，接梗剪最後一段，�
     assert.deepEqual([(await save(true,false)).asked,(await save(true,false)).file],[1,'C:\\r\\a.mp4']);
   } finally { globalThis.setTimeout = wait; }
 });
+
+test('影片掛主播 ID：自己填的優先，沒填用 Twitch 帳號，看別人的台不掛自己的名字；標誌可以關', async () => {
+  const s = setup();
+  s.config({ streamerId: 'demo_ch' });
+  s.dialog.showOpenDialog = async () => ({ canceled: false, filePaths: ['C:\\r\\x.mp4'] });
+  s.cloud.requestPerceptionConfig = async () => ({ shortsAdmin: true });
+  const cut = async () => { await s.act('choose', 'aov'); await tick(); return s.calls.at(-1)[1]; };
+  let job = await cut();
+  assert.equal(job.context.host, 'demo_ch');
+  assert.equal(job.logo, true);
+  await s.act('name', '  小 測試  ');
+  await s.act('logo', false);
+  assert.equal(s.last().name, '小 測試');
+  job = await cut();
+  assert.equal(job.context.host, '小 測試');
+  assert.equal(job.logo, false);
+  await s.clip('aov');
+  assert.equal(s.calls.at(-1)[1].context.host, undefined);
+  await s.act('name', '');
+  assert.equal((await cut()).context.host, 'demo_ch');
+});
