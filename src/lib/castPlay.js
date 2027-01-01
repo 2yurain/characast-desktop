@@ -1,7 +1,8 @@
-'use strict';
-
 // 從操作挑最好的一波：被打到多低、有沒有活下來、有沒有打贏。人頭只算結果，不是越多越好。
 // 輸入只有每秒一張的讀值，沒有任何遊戲規則。看不出連招或技能準度。
+// 挑重播和直播中自動剪共用這一份，不依賴 DOM 或 Node。
+const castPlay = (() => {
+'use strict';
 const AROUND = 60, NEAR_X = .01, NEAR_Y = .03, LEAST = .9;
 
 // 血條在畫面上的位置因人和角色而異，但同一段時間幾乎不動。
@@ -96,4 +97,35 @@ function bestPlay(scans) {
   return best;
 }
 
-module.exports = { lockBars, bestPlay, trimMenus };
+// 直播中每次讀到戰績就餵一筆。看到值得剪的一波回 true，等幾秒確認有活下來才算。
+// 門檻比挑重播高：重播一定要挑一波，直播可以都不剪。
+const LIVE = 2, SETTLE = 6, KEEP = 90, REST = 25;
+function createPlayWatch() {
+  let rows = [], facts = [], board = null, seen = 0, done = 0, fired = -Infinity;
+  function reset() { rows = []; facts = []; board = null; }
+  function add(values, bars, now) {
+    const t = now/1000, stats = ['K','D','A'];
+    if (!values || !stats.every(k => Number.isInteger(values[k]))) return false;
+    if (board && (t-seen > 20 || stats.some(k => values[k] < board[k]))) reset();
+    for (const key of board ? stats : []) {
+      if (values[key] > board[key]) facts.push({ t, key, from:board[key], to:values[key] });
+    }
+    board = { K:values.K, D:values.D, A:values.A };
+    seen = t;
+    rows.push({ t, bars:bars || [] });
+    rows = rows.filter(r => t-r.t <= KEEP);
+    facts = facts.filter(f => t-f.t <= KEEP);
+    const hp = lockBars(rows.map(r => ({ ...r }))).filter(r => Number.isFinite(r.hp) && r.hp > 0).map(r => ({ t:r.t, hp:r.hp }));
+    const due = rows.filter(r => r.t > done && t-r.t >= SETTLE);
+    if (due.length) done = due.at(-1).t;
+    if (t-fired < REST || !due.some(r => (rate(r.t,hp,facts)?.value ?? 0) >= LIVE)) return false;
+    fired = t;
+    return true;
+  }
+  return { add, reset };
+}
+
+return { lockBars, bestPlay, trimMenus, createPlayWatch };
+})();
+
+if (typeof module !== 'undefined') module.exports = castPlay;

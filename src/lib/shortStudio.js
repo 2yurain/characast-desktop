@@ -7,13 +7,13 @@ const { mediaTools, renderShort, localFile } = require('./shortMedia');
 const { createShortQueue, manualReplay } = require('./shortQueue');
 
 const { castRequest } = require('./castRequest');
-const { castBatch } = require('./castBatch');
+const { castBatch, cutPlay } = require('./castBatch');
 const { gameRect } = require('./castTimeline');
 
 // 使用者只決定兩件事：要不要自己剪（雲端設定，後台和這裡是同一個開關）、用一般還是精緻。
 // 一般 = 只在本機剪成直式，保留原音，不送任何畫面。
 // 精緻 = 小夏挑片、寫賽評、配音，要送遊戲畫面的截圖。同意綁在這次配對，換帳號要重新問。
-function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings, render: work = { castBatch, renderShort } }) {
+function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings, render: work = { castBatch, cutPlay, renderShort } }) {
   let session, modules = [], tools = false, toolCheck;
   let supported = false, auto = null, found = null, revision = 0;
   const history = [];
@@ -37,13 +37,25 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
 
   // 一般：原音、本機讀值，不加小夏的台詞。直播時真的講過的話仍會上字幕。
   const basic = args => work.renderShort({ ...args, voice:false, box: manualBox(), context:{ ...args.context, caster:false } });
+  // 因為操作而自動存的重播，只剪那一波；接梗和 !剪輯 要留到呼叫的當下，照舊剪最後一段。
+  async function single(args) {
+    const { context, signal } = args;
+    if (context.source !== 'auto' || !context.play || !context.mod) return basic(args);
+    args.progress?.('找出最好看的那一波');
+    const result = await work.cutPlay({ file: args.file, box: manualBox(), mod: context.mod, signal }, (file, after) => basic({ ...args, file,
+      context: { ...context, lines: (context.lines || []).map(l => ({ ...l, age: l.age - after })) } })).catch(e => {
+      if (signal?.aborted) throw e;
+      return null;
+    });
+    return result || basic(args);
+  }
   async function render(args) {
     const batch = args.context.source === 'batch';
     // 沒開播時雲端不知道在玩什麼。只有一款支援的遊戲就先當成它，認不出計分板也不會硬套。
     const context = { ...args.context, mod: args.context.mod || (args.context.source === 'file' ? null : modules.length === 1 ? modules[0] : null) };
     if (!args.fine || !supported) {
       if (batch) throw Error('要先打開 AI 視覺才能挑精華');
-      return basic({ ...args, context });
+      return single({ ...args, context });
     }
     const active = () => allowed(args.socket) && supported && consented() && args.revision === revision;
     try {
@@ -52,7 +64,7 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
         request: castRequest(cloud, active, args.signal) });
       // 使用者或雲端指定要剪的那支，精緻沒選上也要有成品。整批挑精華在 castBatch 裡補最好的一波，看別人的台維持寧缺勿濫。
       if (batch || result.file || result.repeated || context.source === 'watch' || !active()) return result;
-      const plain = await basic({ ...args, context });
+      const plain = await single({ ...args, context });
       return { ...plain, message:'精緻沒選上，這支用一般方式剪好了' };
     } catch (e) {
       if (e.code !== 'NO_GAME' || batch) throw e;

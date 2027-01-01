@@ -68,6 +68,7 @@ contextBridge.exposeInMainWorld('characast', {
   // Vision:跟 main 要 OBS 目前畫面縮圖(base64);CLIP 看完的短描述 → main → cloud
   getObsScreenshot: (opts) => ipcRenderer.invoke('obs:screenshot', opts),
   sendScoreboard: (scores, code) => ipcRenderer.send('streamer:scoreboard', scores, code),
+  sendPlay: (code) => ipcRenderer.send('streamer:play', code),
   sendReaction: () => ipcRenderer.send('streamer:reaction'),
   sendMatch: (event) => ipcRenderer.send('streamer:match', event),
   sendStreamerVision: (text, code) => ipcRenderer.send('streamer:vision', text, code),

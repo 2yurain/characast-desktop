@@ -13,16 +13,17 @@ function setup({ castBatch, store = {} } = {}) {
   const values = new Map(Object.entries({ desktopToken: 'token-for-this-pairing', ...store }));
   const cloud = Object.assign(new EventEmitter(), { ws: {}, isConnected: () => true, send: m => { sent.push(m); return true; } });
   const contents = { send: (_n, s) => states.push(s) };
+  const render = { renderShort: async a => { calls.push(['basic', a]); return { file: 'b.mp4' }; },
+    castBatch: async a => { calls.push(['fine', a]); return castBatch ? castBatch(a) : { file: 'f.mp4', message: '好了' }; } };
   const studio = shortStudio({ app: { getPath: () => 'C:\\video', on() {} }, ipcMain: { handle: (_n, f) => { invoke = f; } },
     shell: {}, dialog, window: () => ({ isDestroyed: () => false, webContents: contents }), cloud,
     obs: { isConnected: () => true, saveReplay: async () => ({ ok: true, path: 'C:\\r\\a.mp4' }) },
     settings: { get: k => values.get(k), set: (k, v) => values.set(k, v), delete: k => values.delete(k) },
-    render: { renderShort: async a => { calls.push(['basic', a]); return { file: 'b.mp4' }; },
-      castBatch: async a => { calls.push(['fine', a]); return castBatch ? castBatch(a) : { file: 'f.mp4', message: '好了' }; } } });
+    render });
   const config = extra => cloud.emit('message', { type: 'perception.config', shortsAdmin: true, spectatorAdmin: true, castSupported: true,
     autoClip: false, spectatorModules: [arena], ...extra });
   const clip = async mod => { studio.fromSpectator({ kind: 'clip', status: 'saved', path: 'C:\\r\\' + Math.random() + '.mp4', code: mod }); await tick(); };
-  return { studio, dialog, calls, states, sent, values, cloud, config, clip, act: (a, v) => invoke({ sender: contents }, a, v), last: () => states.at(-1) };
+  return { studio, render, dialog, calls, states, sent, values, cloud, config, clip, act: (a, v) => invoke({ sender: contents }, a, v), last: () => states.at(-1) };
 }
 
 test('預設一般：保留原音、不加賽評、不碰雲端選片', async () => {
@@ -158,4 +159,24 @@ test('遊戲定位只採一致的多張；右邊不明確又沒貼齊畫面就�
   assert.deepEqual(toBox({ x: 0, y: .146, w: .792, h: .734, open: false }), [0, 14.6, 79.2, 73.4]);
   assert.equal(toBox({ x: 0, y: .146, w: .859, h: .734, open: true }), null);
   assert.deepEqual(toBox({ x: 0, y: 0, w: .98, h: 1, open: true }), [0, 0, 100, 100]);
+});
+
+test('因為操作自動存的重播只剪那一波，接梗剪最後一段，看不出來就照舊', async () => {
+  const wait = setTimeout;
+  const save = async (play, seen = true) => {
+    const s = setup(), asked = [];
+    s.render.cutPlay = async (a, plain) => { asked.push(a.file); return seen ? plain('part.mp4', 5) : null; };
+    s.config();
+    await s.studio.save({ category:'x', shorts:{ version:2, source:'auto', mod:arena, lines:[{ text:'好', age:8 }], ...(play && { play }) } });
+    await new Promise(r => wait(r, 15));
+    return { asked:asked.length, file:s.calls.at(-1)[1].file, age:s.calls.at(-1)[1].context.lines[0].age };
+  };
+  globalThis.setTimeout = (f, ms, ...a) => wait(f, ms === 4000 ? 0 : ms, ...a);
+  try {
+    const cut = await save(true);
+    assert.equal(cut.file,'part.mp4');
+    assert.ok(Math.abs(cut.age-3) < 1);
+    assert.deepEqual([(await save(false)).asked,(await save(false)).file],[0,'C:\\r\\a.mp4']);
+    assert.deepEqual([(await save(true,false)).asked,(await save(true,false)).file],[1,'C:\\r\\a.mp4']);
+  } finally { globalThis.setTimeout = wait; }
 });

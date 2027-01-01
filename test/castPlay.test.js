@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { lockBars, bestPlay, trimMenus } = require('../src/lib/castPlay');
+const { lockBars, bestPlay, trimMenus, createPlayWatch } = require('../src/lib/castPlay');
 const subjectBar = require('../src/renderer/subjectBar');
 
 const rows = hp => hp.map((v,i) => ({ t:i+.5, hp:v }));
@@ -66,4 +66,17 @@ test('亮背景、緊貼魔力條的血條也讀得到', () => {
   const list=subjectBar.candidates({width,height,data},{x:0,y:0,w:1,h:1},spec);
   assert.equal(list.length,1);
   assert.ok(Math.abs(list[0].hp-.3)<.03);
+});
+test('直播中殘血打贏只通知一次，普通單殺、陣亡與換局不通知', () => {
+  const run = (hp,at={}) => {
+    const watch = createPlayWatch(), board = { K:0,D:0,A:0 }, fired = [];
+    hp.forEach((v,i) => { Object.assign(board,at[i]); if (watch.add({ ...board },[{hp:v,x:.5,y:.4}],1e6+i*1000)) fired.push(i); });
+    return fired;
+  };
+  const win = run(fight,{ 24:{K:1} });
+  assert.equal(win.length,1);
+  assert.ok(win[0]>=26 && win[0]<=32);
+  assert.deepEqual(run(flat(40),{ 20:{K:1} }),[]);
+  assert.deepEqual(run(fight,{ 25:{D:1} }),[]);
+  assert.equal(createPlayWatch().add(null,[],1),false);
 });

@@ -1857,6 +1857,7 @@ let _visTier = null, _visClassifier = null, _visStarting = false;
 let _visTimer = null, _visBusy = false, _visLastHash = null, _visLastLabel = '', _visCanvas = null;
 let _visLocalOn = true, _allowPictures = false, _allowGameplayPictures = false, _gameplayMomentsReady = false;
 let _arenaMomentTracker = perceptionCore.createArenaMomentTracker();
+const _playWatch = castPlay.createPlayWatch();   // 直播中看操作，決定要不要自動剪
 const readGold = perceptionCore.createGoldTracker();
 // Layer 2(每款遊戲校準,少樣本 CLIP 原型,本地存)
 let _visEmbedder = null, _visEmbedderLoading = null, _visProfiles = {}, _currentGame = '', _manualGame = '';
@@ -2493,12 +2494,16 @@ function scanArena(frame, automatic) {
   if (_practice) {
     _arenaTracker = arenaVision.createTracker();
     _arenaMomentTracker.reset();
+    _playWatch.reset();
     publishScores(null, true);
     $('score-live').textContent = '訓練場，先不講戰況';
     return;
   }
   const confirmed = _arenaTracker(board, now);
   publishScores(confirmed, true);
+  if (result && confirmed && _playWatch.add(confirmed, arenaVision.listPlayerBars(image, result.rect), now)) {
+    window.characast.sendPlay(_activeModule?.code);
+  }
   if (_gameplayMomentsReady && _momOn && _allowGameplayPictures && result && confirmed) {
     const hp = arenaVision.inspectPlayerHealth(image, result.rect);
     if (_arenaMomentTracker.observe(confirmed, hp, now)) triggerMoment('gameplay', '', now);

@@ -147,7 +147,16 @@ async function cutBest(scans, { mod, work, signal, plain }) {
   const [ffmpeg] = await mediaTools(), file = path.join(work,'best.mp4');
   await run(ffmpeg,['-nostdin',...fileOnly,'-ss',best.start.toFixed(2),'-i',best.file,'-t',(best.stop-best.start).toFixed(2),
     '-map','0:v:0','-map','0:a:0?','-c:v','libx264','-preset','veryfast','-crf','16','-threads','4','-c:a','aac','-b:a','192k',file],signal);
-  return plain(file);
+  return plain(file,best);
+}
+
+// 直播中自動剪的那支重播，只留最好的一波。看不出來就回 null，照原本的方式剪。
+async function cutPlay({ file, box, mod, signal }, plain) {
+  const work = await fs.mkdtemp(path.join(os.tmpdir(),'characast-play-')), scans = [];
+  try {
+    await scanFiles({ files:[file], box, mod, work, signal, progress() {}, onScan:s => scans.push(s) });
+    return await cutBest(scans,{ mod, work, signal, plain:(part,best) => plain(part,Math.max(0,scans[0].duration-best.stop)) });
+  } finally { await fs.rm(work,{ recursive:true, force:true }).catch(() => {}); }
 }
 
 async function castBatch(opts) {
@@ -261,4 +270,4 @@ async function verifyFinalists(completed, automatic, history, verify) {
   return rankCasts(done,limit,history);
 }
 
-module.exports = { inPractice, scanFiles, castBatch, reviewBatch, verifyFinalists };
+module.exports = { cutPlay, inPractice, scanFiles, castBatch, reviewBatch, verifyFinalists };
