@@ -9,7 +9,7 @@ const block = (a, b) => js.slice(js.indexOf(a), js.indexOf(b, js.indexOf(a)));
 const ready = { hasToken:true, cloud:{ authed:true }, obs:{ connected:true } };
 const kinds = ['sing','game','chat'];
 const sample = {
-  ok:true, scenes:['game'], skin:'web',
+  ok:true, scenes:['game'],
   layouts:kinds.map(name => ({ name, id:'preset-' + name })),
   defaults:Object.fromEntries(kinds.map(scene => [scene, { scene, id:'preset-' + scene }])),
 };

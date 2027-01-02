@@ -1,9 +1,8 @@
 // 桌面程式只負責 OBS 來源，版面與元件資料由網頁提供。來源網址留在主程序。
 const kinds = ['sing','game','chat'];
 const aliases = { sing:/唱歌|演唱|音樂|sing/i, game:/遊戲|game/i, chat:/聊天|chat/i };
-const skins = ['web','midnight','daylight'];
 const stageName = /^(深夜｜編排・|CharaCast 編排・)/;
-const bgName = /^CharaCast 背景・/;
+const bgName = /^(深夜｜背景\(|CharaCast 背景・)/;
 const fxName = /^CharaCast 互動・/;
 const localName = /^深夜｜房間背景\((演唱|遊戲|聊天)\)$/;
 const old = new Map([
@@ -33,7 +32,6 @@ async function inspectStudio(obs, urls) {
   const { routes, layouts } = studioData(urls);
   const scenes = obs ? (await obs.call('GetSceneList')).scenes.map(s => s.sceneName) : [];
   const defaults = {};
-  let skin;
   for (const kind of kinds) {
     const scene = routes[kind];
     let saved, capture;
@@ -45,8 +43,6 @@ async function inspectStudio(obs, urls) {
         const { inputSettings } = await obs.call('GetInputSettings', { inputName:stage.sourceName });
         const args = new URL(inputSettings.url || 'about:blank').searchParams;
         saved = layouts.find(l => l.id === args.get('id'));
-        const active = args.get('skin') || 'web';
-        if (saved && skins.includes(active)) skin = skin === undefined || skin === active ? active : 'mixed';
       }
     }
     const custom = layouts.filter(l => !l.id.startsWith('preset-'));
@@ -55,15 +51,15 @@ async function inspectStudio(obs, urls) {
     defaults[kind] = { scene, id:pick?.id };
     if (capture) defaults[kind].capture = capture;
   }
-  return { scenes, defaults, skin:skin || 'web', layouts:layouts.map(({ id, name }) => ({ id, name })) };
+  return { scenes, defaults, layouts:layouts.map(({ id, name }) => ({ id, name })) };
 }
 
-function studioUrl(layout, plane, skin, origin) {
+// 背景只在網頁的畫面編排裡選,這裡不再另外指定,免得兩邊不一樣。
+function studioUrl(layout, plane, origin) {
   const url = new URL(layout.url);
   if (url.origin !== origin || url.pathname !== '/stage.html' || url.searchParams.get('id') !== layout.id ||
       !url.searchParams.get('token')) throw Error('布局網址異常，請重新讀取。');
   url.searchParams.set('plane', plane);
-  if (skin !== 'web') url.searchParams.set('skin', skin);
   return url.href;
 }
 
@@ -73,10 +69,10 @@ async function requireIdle(obs) {
   }
 }
 
-async function syncStudio(obs, urls, { choices, skin = 'web' }) {
+async function syncStudio(obs, urls, { choices }) {
   const { layouts } = studioData(urls);
   const overlay = new URL(urls.overlay);
-  if (!skins.includes(skin) || !Array.isArray(choices) || !choices.length || choices.length > 3) throw Error('請先選擇場景與背景。');
+  if (!Array.isArray(choices) || !choices.length || choices.length > 3) throw Error('請先選擇場景。');
   const names = new Set();
   const plan = choices.map(({ kind, scene, id }) => {
     const layout = layouts.find(l => l.id === id);
@@ -85,8 +81,8 @@ async function syncStudio(obs, urls, { choices, skin = 'web' }) {
     const sceneName = scene.trim();
     if (names.has(sceneName.toLowerCase())) throw Error('每個布局請選不同的 OBS 場景。');
     names.add(sceneName.toLowerCase());
-    return { sceneName, kind, layout, front:studioUrl(layout,'widgets',skin,overlay.origin),
-      back:studioUrl(layout,'background',skin,overlay.origin) };
+    return { sceneName, kind, layout, front:studioUrl(layout,'widgets',overlay.origin),
+      back:studioUrl(layout,'background',overlay.origin) };
   });
   const call = (method, params) => obs.call(method, params);
   await requireIdle(obs);
@@ -143,20 +139,16 @@ async function syncStudio(obs, urls, { choices, skin = 'web' }) {
         }
         const inputName = 'CharaCast ' + label + '・' + sceneName;
         const { sceneItemId } = await call('CreateInput',{ sceneName, inputName, inputKind:'browser_source',
-          inputSettings:{ url, width, height, shutdown:true }, sceneItemEnabled:true });
+          // 背景不發聲,切走也留著,切回來才不會先黑一下。元件層可能有形象語音,照舊關閉。
+          inputSettings:{ url, width, height, shutdown:!bottom }, sceneItemEnabled:true });
         undo.push(() => call('RemoveSceneItem',{ sceneName, sceneItemId }));
         if (bottom) await call('SetSceneItemIndex',{ sceneName, sceneItemId, sceneItemIndex:0 });
       }
-      // 原有房間保留鏡頭框與遊戲框，CSS 只替換由桌面版管理的日夜設定。
+      // 自備本機房間的人,線上背景選「透明」才繼續用它;線上選了背景就換成線上的。
       const room = find(localName);
       const local = room && (await call('GetInputSettings',{ inputName:room.sourceName })).inputSettings;
-      const useRoom = local?.is_local_file && /room-(sing|chat|game)\.html$/i.test(local.local_file) &&
-        (skin !== 'web' || layout.theme === 'clear');
+      const useRoom = local?.is_local_file && /room-(sing|chat|game)\.html$/i.test(local.local_file) && layout.theme === 'clear';
       if (useRoom) {
-        await configure(room, prev => {
-          const css = (prev.css || '').replace(/\/\*cc-sky\*\/body\.room\{--cc-sky:(midnight|daylight)\}/g,'');
-          return { css:css + (skin === 'web' ? '' : '/*cc-sky*/body.room{--cc-sky:' + skin + '}') };
-        });
         await setEnabled(room,true);
         if (find(bgName)) await setEnabled(find(bgName),false);
       } else {

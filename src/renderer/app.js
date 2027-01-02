@@ -454,7 +454,6 @@ function renderStudio() {
   if (!choices.length && !$('scene-rebellion').checked) guide.textContent = '請至少勾選一個場景。';
   else if (choices.some(c => !c.scene || !c.id)) guide.textContent = '請填好已勾選的場景名稱並選擇布局。';
   else if (new Set(names).size !== names.length) guide.textContent = '場景名稱重複了，請為每個布局指定不同的場景。';
-  else if (choices.length && $('scene-skin').value === 'mixed') guide.textContent = '目前各場景背景不同，請先選擇要同步的背景。';
   else {
     const add = choices.filter(c => !existing.has(c.scene)).map(c => c.scene);
     const update = choices.filter(c => existing.has(c.scene)).map(c => c.scene);
@@ -506,10 +505,6 @@ async function loadStudioChoices() {
       select.value = data.defaults[kind].id;
       $('target-' + kind).value = data.defaults[kind].scene;
     }
-    const skin = $('scene-skin');
-    skin.querySelector('[value="mixed"]')?.remove();
-    if (data.skin === 'mixed') skin.add(new Option('請選擇背景','mixed'));
-    skin.value = data.skin;
     studioData = data;
     if ($('scene-game').checked) showCaptureHelp(data.defaults.game);
   } catch {
@@ -524,13 +519,12 @@ $('obs-setup-scenes').addEventListener('click', async () => {
   renderStudio();
   if ($('obs-setup-scenes').disabled) return;
   const choices = selectedScenes(), rebellion = $('scene-rebellion').checked;
-  const skin = $('scene-skin').value;
   const version = ++studioVersion;
   studioBusy = true;
   renderStudio();
   syncNote('正在同步 OBS…');
   try {
-    const res = await window.characast.setupObsScenes({ choices, skin, rebellion });
+    const res = await window.characast.setupObsScenes({ choices, rebellion });
     if (version !== studioVersion) return;
     if (!res.ok) { syncNote(res.reason, 'error'); return; }
     const notes = res.report.map(r => (r.status === 'created' ? '已建立 ' : '已同步 ') + r.scene);
