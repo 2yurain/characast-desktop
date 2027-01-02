@@ -26,7 +26,7 @@ function stableReadings(rows, keys, kda) {
   return confirmed;
 }
 
-function planShort({ duration, rows, mod, host, lines = [], source, variant = 0, caster = true }) {
+function planShort({ duration, rows, mod, host, lines = [], source, variant = 0, caster = true, whole = false }) {
   if (!Number.isFinite(duration) || duration < 4) throw Error('重播不足 4 秒，先保留原檔');
   const declared = mod?.vision?.zones?.map(z => z.label) || [];
   const kda = fields.every(k => declared.includes(k)) || (!declared.length && mod?.profile === 'arena');
@@ -45,16 +45,17 @@ function planShort({ duration, rows, mod, host, lines = [], source, variant = 0,
   const rapid = assists && together;
   const paired = assists && end.t - prev.t > 24 && end.t - prev.t < 65
     && prev.t >= 4 && duration - end.t < 11;
-  const split = paired || (rapid && prev.t >= 4 && end.t - prev.t >= 8 && duration - end.t < 11);
+  const split = !whole && paired;
   const traded = kda && together && prev.delta[1] && !prev.delta[0] && end.delta[0] === 1 && !end.delta[1] && end.t - prev.t < 6;
   const spans = [];
   const add = (start, stop, rate = 1) => {
     const at = spans.reduce((n, x) => n + x.length, 0);
     spans.push({ start, stop, rate, at, length: (stop - start) / rate });
   };
-  if (split) add(prev.t - (paired ? 2.2 : 4), prev.t + 2);
-  const start = split ? end.t - (paired ? 3.6 : 2) : Math.max(0, duration - 25, recent
-    ? Math.min(duration - 13, (together ? prev.t : end.t) - (traded ? 4.2 : 4.8)) : duration - 20);
+  if (split) add(Math.max(0, prev.t - 9), prev.t + 3);
+  // whole = 前面已經挑好頭尾，不再裁。其他的留最後半分鐘，事情的來龍去脈才看得懂。
+  const start = whole ? 0 : split ? end.t - 10 : Math.max(0, duration - 40, recent
+    ? Math.min(duration - 28, (together ? prev.t : end.t) - 12) : duration - 30);
   add(start, duration);
   if (traded) add(Math.max(start, prev.t - .9), Math.min(duration, end.t + 1.05), .75);
   const length = spans.reduce((n, x) => n + x.length, 0);

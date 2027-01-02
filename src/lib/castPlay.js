@@ -4,6 +4,8 @@
 const castPlay = (() => {
 'use strict';
 const AROUND = 60, NEAR_X = .01, NEAR_Y = .03, LEAST = .9;
+// 一支短片要看得懂前因後果：打之前留 12 秒，打完留 6 秒，不到 28 秒就往前補，最長 45 秒。
+const LEAD = 12, TAIL = 6, IDEAL = 28, MOST = 45, FLOOR = 20;
 
 // 血條在畫面上的位置因人和角色而異，但同一段時間幾乎不動。
 // 找前後一分鐘最常出現的位置，只留落在那裡的，草叢和別人的血條就會被排除。
@@ -41,12 +43,16 @@ function lockBars(rows) {
 // 對戰中讀不到戰績，幾乎都是計分板、商店、設定或大地圖蓋住畫面。沒有戰績欄的遊戲不判斷。
 const covered = r => r.panel || r.board === false;
 
-// 前後碰到選單就提早收、延後開始，退到相鄰的乾淨畫面；gap 是兩張畫面的間隔秒數。
+// 打完碰到選單就提早收；開頭只在還剩夠長時才裁到選單之後，不然鋪陳會被裁光。
+// gap 是兩張畫面的間隔秒數。開頭本身就是選單時一定要跳過。
 function trimMenus(clip, rows, gap) {
   const opened = rows.find(r => covered(r) && r.t > clip.last && r.t < clip.stop+gap);
-  const closed = rows.findLast(r => covered(r) && r.t < clip.first && r.t > clip.start-gap);
-  return { ...clip, stop:opened ? Math.min(clip.stop,Math.max(clip.last,opened.t-gap)) : clip.stop,
-    start:closed ? Math.max(clip.start,Math.min(clip.first,closed.t+gap)) : clip.start };
+  const stop = opened ? Math.min(clip.stop,Math.max(clip.last,opened.t-gap)) : clip.stop;
+  const before = rows.filter(r => r.t < clip.first && r.t > clip.start-gap);
+  const after = r => Math.max(clip.start,Math.min(clip.first,r.t+gap));
+  const ends = before.filter((r,i) => covered(r) && !(before[i+1] && covered(before[i+1])));
+  const closed = ends.findLast(r => stop-after(r) >= FLOOR) || (before[0] && covered(before[0]) ? ends[0] : null);
+  return { ...clip, stop, start:closed ? after(closed) : clip.start };
 }
 
 function rate(t, hp, facts) {
@@ -89,8 +95,11 @@ function bestPlay(scans) {
     for (const { t } of rows) {
       const play = rate(t,hp,events);
       if (!play || play.value < LEAST || (best && play.value <= best.value) || skip?.(t)) continue;
-      const stop = Math.min(duration,play.last+4), start = Math.max(0,Math.min(play.first-4,stop-14));
-      const clip = trimMenus({ file, value:play.value, first:play.first, last:play.last, start, stop },rows,1);
+      // 剛打完又接著打，一起留下來，不要切在打到一半的地方
+      let last = play.last;
+      for (const e of events) if (e.key !== 'D' && e.t > last && e.t <= last+TAIL+2 && e.t-play.first < MOST-LEAD-TAIL) last = e.t;
+      const stop = Math.min(duration,last+TAIL), start = Math.max(0,Math.min(play.first-LEAD,stop-IDEAL));
+      const clip = trimMenus({ file, value:play.value, first:play.first, last, start, stop },rows,1);
       if (clip.stop-clip.start >= 4) best = clip;
     }
   }

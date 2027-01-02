@@ -26,15 +26,23 @@ test('跨模組時間軸只採穩定讀值，先倒再擊殺才回放；單幀�
   }
 });
 
-test('兩波跨時間要標跳接，賽評不把同時增加的擊殺說成人頭沒動', () => {
+test('兩波隔很久才跳接並標出來，賽評不把同時增加的擊殺說成人頭沒動', () => {
   const rows = fixture([0, 1, 2, 0], [5, 2, 2, 1], [10, 2, 2, 1], [13, 2, 2, 2], [15, 2, 2, 2]);
   const p = planShort({ ...base, rows });
-  assert.ok(p.cues.some(c => c.jump));
-  assert.ok(p.beats.some(b => b.id === 'two'));
+  assert.equal(p.spans.length, 1); // 兩波隔不到 12 秒，整段一起留
   assert.ok(!p.beats.some(b => b.id === 'work'));
   const late = planShort({ ...base, duration: 59, rows: fixture([0, 1, 2, 0], [5, 1, 2, 1], [51, 1, 2, 1], [53, 1, 2, 2]) });
   assert.ok(late.cues.some(c => c.jump && c.text && c.tag));
   assert.ok(late.spans[1].start > late.spans[0].stop);
+  assert.ok(late.length >= 22);
+});
+
+test('沒先挑過的留最後半分鐘，挑好頭尾的整段照用', () => {
+  const rows = fixture([0, 1, 2, 0], [20, 1, 2, 0], [42, 2, 2, 0], [44, 2, 2, 0]);
+  const plan = more => planShort({ ...base, duration: 50, rows, caster: false, ...more });
+  assert.ok(plan().length >= 20 && plan().length <= 40);
+  assert.equal(plan({ rows: [] }).length, 30);
+  assert.equal(plan({ whole: true }).length, 50);
 });
 
 test('手動存檔等收尾並更新台詞時間，連線切換或取消不能進佇列，舊指令只存原檔', async () => {

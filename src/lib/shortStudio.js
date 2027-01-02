@@ -6,6 +6,7 @@ const { createHash } = require('node:crypto');
 const { mediaTools, renderShort, localFile } = require('./shortMedia');
 const { createShortQueue, manualReplay } = require('./shortQueue');
 
+const { createShortLibrary } = require('./shortLibrary');
 const { castRequest } = require('./castRequest');
 const { castBatch, cutPlay } = require('./castBatch');
 const { gameRect } = require('./castTimeline');
@@ -27,12 +28,15 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
   const hostFor = context => context.source === 'watch' ? context.host : settings.get('shortsName') || streamerId || context.host;
   const allowed = socket => !!socket && socket === session && cloud.ws === socket && cloud.isConnected();
   const directory = path.join(app.getPath('videos'), 'CharaCast Shorts');
+  const library = createShortLibrary({ directory, settings, shell, thumbs: path.join(app.getPath('userData'), 'short-thumbs') });
+  let made = 0, ended = 0;   // 這場剪了幾支、第幾次下播；畫面靠它們更新數字和打開清單
+  async function recount() { made = await library.count().catch(() => made); }
   function notify(state) {
     const win = window();
     if (!win || win.isDestroyed()) return;
     const { voice, focus } = options();
     win.webContents.send('shorts:state', allowed(session) ? { ...state, tools, supported, auto, voice, focus,
-      name: settings.get('shortsName') || '', streamerId,
+      name: settings.get('shortsName') || '', streamerId, made, ended,
       style: fine() ? 'fine' : 'basic', consented: consented(), box: manualBox(), found } : null);
   }
   const dynamic = () => supported && allowed(session) && tools && fine();
@@ -47,7 +51,7 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
     args.progress?.('找出最好看的那一波');
     let failed = false;
     const result = await work.cutPlay({ file: args.file, box: manualBox(), mod: context.mod, signal }, (file, after) => basic({ ...args, file,
-      context: { ...context, lines: (context.lines || []).map(l => ({ ...l, age: l.age - after })) } })).catch(e => {
+      context: { ...context, whole:true, lines: (context.lines || []).map(l => ({ ...l, age: l.age - after })) } })).catch(e => {
       if (signal?.aborted) throw e;
       failed = true;
       return null;
@@ -67,7 +71,7 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
     const active = () => allowed(args.socket) && supported && consented() && args.revision === revision;
     try {
       const result = await work.castBatch({ ...args, context, box: manualBox(), pictures:true, files: context.files || [args.file],
-        automatic: !batch, ...(batch && { plain: file => basic({ ...args, file, context }) }), history: batch ? [] : history, onFound: area => { found = area; },
+        automatic: !batch, ...(batch && { plain: file => basic({ ...args, file, context: { ...context, whole:true } }) }), history: batch ? [] : history, onFound: area => { found = area; },
         request: castRequest(cloud, active, args.signal) });
       // 使用者或雲端指定要剪的那支，精緻沒選上也要有成品。整批挑精華在 castBatch 裡補最好的一波，看別人的台維持寧缺勿濫。
       if (batch || result.file || result.repeated || context.source === 'watch' || !active()) return result;
@@ -79,7 +83,18 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
       return { ...result, message:'找不到遊戲畫面，這支先用一般方式剪好了' };
     }
   }
-  const queue = createShortQueue({ render, directory, allowed, notify, options, owner: pairing });
+  const queue = createShortQueue({ render, directory, allowed, notify, options, owner: pairing,
+    finished: async (result, context) => {
+      // 一次挑整批時會有好幾支
+      for (const r of result.output?.length ? result.output : [result]) library.remember(r.file, context.label || (context.source === 'batch' ? '重播精華' : ''));
+      await recount();
+    } });
+  obs.on?.('event', async e => {
+    if (e.type !== 'obs.stream_state' || e.state !== 'OBS_WEBSOCKET_OUTPUT_STOPPED') return;
+    await recount();
+    ended++;
+    notify(queue.status());
+  });
   function disconnect() {
     session = null;
     modules = [];
@@ -108,6 +123,7 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
     modules = msg.spectatorModules || [];
     streamerId = typeof msg.streamerId === 'string' ? msg.streamerId.slice(0, 40) : '';
     notify(queue.status());
+    void recount().then(() => notify(queue.status()));
     if (!toolCheck) {
       toolCheck = mediaTools().then(() => { tools = true; }, () => { tools = false; })
         .finally(() => { notify(queue.status()); });
@@ -167,10 +183,18 @@ function shortStudio({ app, ipcMain, shell, dialog, window, cloud, obs, settings
     }
     if (action === 'look') return obs.isConnected() ? await obs.getScreenshot({ width:1920, quality:80 }) || false : false;
     if (action === 'cancel') { queue.clear(); return true; }
+    if (action === 'clips') return library.list();
+    if (action === 'play') return library.open(value);
+    if (action === 'reveal') return library.show(value);
+    if (action === 'discard') {
+      const done = await library.discard(value);
+      await recount();
+      notify(queue.status());
+      return done;
+    }
     if (action === 'show') {
-      const file = queue.status().last?.file;
-      if (file) shell.showItemInFolder(file);
-      else { await fs.mkdir(directory, { recursive:true }).catch(() => {}); await shell.openPath(directory); }
+      await fs.mkdir(directory, { recursive:true }).catch(() => {});
+      await shell.openPath(directory);
       return true;
     }
     const batch = action === 'batch';

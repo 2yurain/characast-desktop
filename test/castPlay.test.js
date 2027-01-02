@@ -27,13 +27,23 @@ test('打贏後陣亡仍可入選但輸給活下來的，單純陣亡或普通�
   assert.equal(bestPlay([scan('a',flat(40),[ev(20.5,'A')])]),null);
   assert.equal(bestPlay([]),null);
 });
-test('打完就開計分板或商店時，在打開之前收尾，開頭也不含選單', () => {
+test('打完就開計分板或商店時，在打開之前收尾', () => {
   const one = scan('a',flat(40),[ev(20.5,'K')]);
   one.rows[22].panel = true;
-  one.rows[10].board = false;
-  const best = bestPlay([one]);
-  assert.equal(best.stop,21.5);
-  assert.equal(best.start,11.5);
+  assert.equal(bestPlay([one]).stop,21.5);
+});
+test('開頭的選單夠長才裁，不把鋪陳裁到剩十秒，但不會從選單開始', () => {
+  const at = (...dark) => { const one = scan('a',flat(60),[ev(40.5,'K')]); dark.forEach(i => { one.rows[i].panel = true; }); return bestPlay([one]); };
+  assert.equal(at().stop-at().start,28);
+  assert.equal(at(22).start,23.5);
+  assert.equal(at(36).start,18.5);
+  assert.equal(at(18,19,36).start,20.5);
+});
+test('短片至少留前因後果，剛打完又接著打會一起留下，但不會無限拉長', () => {
+  const one = bestPlay([scan('a',flat(60),[ev(30.5,'K'),ev(37.5,'K',2)])]);
+  assert.ok(one.stop>=43.5);
+  const many = bestPlay([scan('a',flat(120),Array.from({length:12},(_,i) => ev(30.5+i*7,'K',i+1)))]);
+  assert.ok(many.stop-many.start>=28 && many.stop-many.start<=46);
 });
 test('加密檢查時只裁頭尾，不裁到打的過程，沒有選單就不變', () => {
   const clip = { start:10, first:14, last:20, stop:24 };

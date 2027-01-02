@@ -34,6 +34,42 @@ const shortsUI = (() => {
   el('show').onclick = () => act('show');
   el('cancel').onclick = () => act('cancel');
 
+  // ----- 這場剪好的短片 -----
+  // 直播中只顯示數字，下播才自己打開
+  let shown = '', endedSeen = null;
+  async function loadClips() {
+    const clips = await act('clips') || [];
+    el('clips').replaceChildren(...clips.map(c => {
+      const row = document.createElement('div'), text = document.createElement('div'), title = document.createElement('strong'), time = document.createElement('small');
+      const button = (label, action, cls) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.className = cls;
+        b.setAttribute('aria-label', label + ' ' + title.textContent + ' ' + time.textContent);
+        b.onclick = async () => { if (!await act(action, c.name)) { note = '找不到這支影片，可能已經搬走了'; shown = ''; } paint(); };
+        return b;
+      };
+      row.className = 'shorts-clip';
+      title.textContent = c.label;
+      time.textContent = new Date(c.at).toLocaleTimeString('zh-TW', { hour:'2-digit', minute:'2-digit', hour12:false });
+      text.append(title, time);
+      const image = document.createElement(c.image ? 'img' : 'span');
+      if (c.image) { image.src = c.image; image.alt = ''; }
+      row.append(image, text, button('播放', 'play', ''), button('位置', 'reveal', 'ghost'), button('刪除', 'discard', 'ghost shorts-drop'));
+      return row;
+    }));
+  }
+  function paintClips() {
+    const { made, ended } = state;
+    el('made').hidden = !made;
+    el('made-title').textContent = '這場剪了 ' + made + ' 支';
+    if (endedSeen !== null && ended > endedSeen && made) el('made').open = true;
+    endedSeen = ended;
+    if (el('made').open && shown !== String(made)) { shown = String(made); void loadClips(); }
+  }
+  el('made').addEventListener('toggle', () => { if (el('made').open) { shown = ''; if (state) paintClips(); } });
+
   // ----- 遊戲位置 -----
   function drawFrame(box) {
     drawn = box;
@@ -106,7 +142,7 @@ const shortsUI = (() => {
     const fine = style === 'fine';
     el('auto').disabled = auto === null;
     el('auto').setAttribute('aria-checked', String(auto === true));
-    el('auto-hint').textContent = auto === null ? '等雲端回應' : auto ? '三殺、反殺、聊天室爆量時自己剪' : '關著時，打 !剪輯 還是會剪';
+    el('auto-hint').textContent = auto === null ? '等雲端回應' : auto ? '打得好、連殺、聊天室爆量時自己剪' : '關著時，打 !剪輯 還是會剪';
     el('basic').setAttribute('aria-pressed', String(!fine));
     el('fine').setAttribute('aria-pressed', String(fine));
     el('style-hint').textContent = !fine ? '直接剪成直式，保留你的聲音'
@@ -119,12 +155,13 @@ const shortsUI = (() => {
     el('where').textContent = state.box ? '用你自己框的（左上寬高 ' + percent(state.box) + '）' : '自動找';
     el('reset').hidden = !state.box;
     el('revoke').hidden = !consented;
-    el('badge').textContent = busy ? '製作中' : auto ? '自動剪開著' : '管理員';
+    el('badge').textContent = busy ? '製作中' : auto ? '自動剪輯中' : '管理員';
     el('cancel').hidden = !busy;
     el('batch').disabled = el('choose').disabled = !tools || pending >= 3;
     el('status').textContent = note || (!tools ? '找不到 FFmpeg / FFprobe，裝好後重開桌面版，原重播照常儲存'
       : (last?.message || '') + (pending ? ' · 還有 ' + pending + ' 支在排隊' : ''));
     el('status').hidden = !el('status').textContent;
+    paintClips();
     window.dispatchEvent(new Event('shorts-ready'));
   }
   api.onShorts(next => {

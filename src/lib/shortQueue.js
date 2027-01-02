@@ -2,7 +2,7 @@
 
 // 重播存檔先確認，轉檔單工排隊。連線切換和取消都不刪原檔。
 // 一般剪法只用本機檔案，雲端短暫斷線照樣剪完；精緻要送審，斷線就停。換配對後兩種都不算數。
-function createShortQueue({ render, notify, allowed, directory, options, owner = () => null }) {
+function createShortQueue({ render, notify, allowed, directory, options, owner = () => null, finished = () => {} }) {
   const pending = [];
   let current, last = null, count = 0;
   const status = () => ({ pending: pending.length, busy: !!current, last });
@@ -21,6 +21,7 @@ function createShortQueue({ render, notify, allowed, directory, options, owner =
       progress('準備本機影片');
       const result = await render({ socket: task.socket, file: task.file, context: task.context, dir: directory, variant: count++,
         progress, signal: task.cancel.signal, ...task.options });
+      if (result.file) await finished(result, task.context);
       if (valid(task)) report(result.message || 'Shorts 已完成，尚未發布', result.file);
     } catch (e) {
       if (valid(task)) report(task.cancel.signal.aborted ? '已停止輸出，原檔仍保留' :
@@ -76,7 +77,7 @@ function manualReplay({ cloud, obs, enabled, enqueue, wait = n => new Promise(r 
       if (!r.ok || !valid()) return r;
       last = now();
       const lines = (msg.shorts.lines || []).map(l => ({ ...l, age: l.age + (last - at) / 1000 }));
-      if (r.path && enabled(socket)) enqueue(r.path, { ...msg.shorts, version:1, lines,
+      if (r.path && enabled(socket)) enqueue(r.path, { ...msg.shorts, version:1, lines, label: msg.category,
         ...(msg.category === '精彩操作' && { strict:true }) }, socket);
       return r;
     } finally { saving = false; }
